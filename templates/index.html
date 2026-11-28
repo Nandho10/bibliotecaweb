@@ -5580,15 +5580,18 @@
             }
 
             const notesHtml = data.notes ? `<div class="mt-1 text-muted">${escapeHtmlStr(data.notes)}</div>` : '';
+            const searchBadge = data.used_search
+                ? '<span class="badge bg-info-subtle text-info-emphasis border border-info-subtle ms-1" style="font-size: 0.68rem;"><i class="bi bi-globe2 me-1"></i>Busca na web</span>'
+                : '<span class="badge bg-secondary-subtle text-secondary border ms-1" style="font-size: 0.68rem;"><i class="bi bi-cpu me-1"></i>Conhecimento IA</span>';
 
             if (filledLabels.length > 0) {
                 setAiFeedback(
-                    `<i class="bi bi-check-circle-fill me-1"></i><strong>IA (${escapeHtmlStr(data.model || 'Gemini')}) preencheu ${filledLabels.length} campo(s):</strong> ${filledLabels.map(escapeHtmlStr).join(', ')}.${notesHtml}${sourcesHtml}`,
+                    `<i class="bi bi-check-circle-fill me-1"></i><strong>IA (${escapeHtmlStr(data.model || 'Gemini')}) preencheu ${filledLabels.length} campo(s):</strong> ${filledLabels.map(escapeHtmlStr).join(', ')}.${searchBadge}${notesHtml}${sourcesHtml}`,
                     'success'
                 );
             } else {
                 setAiFeedback(
-                    `<i class="bi bi-check2-all me-1"></i>Todos os campos disponíveis já estavam preenchidos ou não houve novos dados seguros para adicionar.${notesHtml}${sourcesHtml}`,
+                    `<i class="bi bi-check2-all me-1"></i>Todos os campos disponíveis já estavam preenchidos ou não houve novos dados para adicionar.${searchBadge}${notesHtml}${sourcesHtml}`,
                     'info'
                 );
             }

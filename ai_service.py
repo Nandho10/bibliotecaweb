@@ -1,7 +1,7 @@
 import json
 import os
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 from google import genai
 
@@ -88,7 +88,7 @@ def _build_schema(allowed_genres: List[str]) -> Dict[str, Any]:
         "type": "string",
         "description": (
             "Escolha EXATAMENTE uma classificação literária da lista permitida "
-            "que melhor representa a obra. Deixe vazio apenas se impossível determinar."
+            "que melhor representa a obra."
         ),
     }
     if allowed_genres:
@@ -111,9 +111,11 @@ def _build_schema(allowed_genres: List[str]) -> Dict[str, Any]:
             "tradutor": {
                 "type": "string",
                 "description": (
-                    "Nome do(s) tradutor(es) desta edição brasileira, separados por vírgula. "
-                    "Retorne string vazia '' se a obra foi escrita originalmente em língua portuguesa "
-                    "ou se o tradutor desta edição não puder ser confirmado com segurança."
+                    "Nome do(s) tradutor(es) da edição brasileira, separados por vírgula. "
+                    "Deixe vazio ('') APENAS se a obra foi escrita originalmente em língua portuguesa. "
+                    "Para obras estrangeiras, priorize o tradutor exato do ISBN/editora; caso não haja "
+                    "confirmação exata do ISBN, preencha com o tradutor mais provável/conhecido daquela "
+                    "editora ou da edição brasileira de referência para que o usuário valide."
                 ),
             },
             "pais": {
@@ -125,7 +127,10 @@ def _build_schema(allowed_genres: List[str]) -> Dict[str, Any]:
             },
             "ano_pub": {
                 "type": "string",
-                "description": "Ano de publicação de 4 dígitos desta edição (ou da edição brasileira de referência). Vazio se desconhecido.",
+                "description": (
+                    "Ano de publicação de 4 dígitos desta edição (ou da edição brasileira de referência "
+                    "mais provável se o ISBN não especificar)."
+                ),
             },
             "selo": {
                 "type": "string",
@@ -144,16 +149,16 @@ def _build_schema(allowed_genres: List[str]) -> Dict[str, Any]:
             },
             "pages": {
                 "type": "integer",
-                "description": "Número de páginas desta edição (0 se desconhecido).",
+                "description": "Número exato ou estimado de páginas desta edição brasileira (0 apenas se completamente impossível estimar).",
             },
             "genre": genre_prop,
             "genero_autor": {
                 "type": "string",
-                "description": "Gênero do(a) autor(a) principal: 'Masculino', 'Feminino' ou 'Misto' (se coautores de gêneros distintos). Vazio se incerto.",
+                "description": "Gênero do(a) autor(a) principal: 'Masculino', 'Feminino' ou 'Misto' (se coautores de gêneros distintos).",
             },
             "formato": {
                 "type": "string",
-                "description": "Formato da edição se confirmável ('Brochura', 'Capa Dura', 'E-book', 'Box Brochura', 'Box Capa Dura'), ou vazio se incerto.",
+                "description": "Formato mais provável da edição ('Brochura', 'Capa Dura', 'E-book', 'Box Brochura', 'Box Capa Dura').",
             },
             "synopsis": {
                 "type": "string",
@@ -164,7 +169,11 @@ def _build_schema(allowed_genres: List[str]) -> Dict[str, Any]:
             },
             "notes": {
                 "type": "string",
-                "description": "Nota breve em português explicando a confiança da identificação ou eventuais ressalvas.",
+                "description": (
+                    "Nota curta em português indicando o que foi confirmado e, se algum campo "
+                    "(como tradutor, páginas ou ano) foi preenchido por estimativa/edição de referência, "
+                    "avisar de forma breve para o usuário conferir."
+                ),
             },
         },
         "required": [
@@ -191,7 +200,6 @@ def _extract_json_from_text(raw_text: str) -> Dict[str, Any]:
     if not text:
         raise ValueError("A IA retornou uma resposta vazia.")
 
-    # Remove eventuais blocos markdown ```json ... ```
     fence_match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", text, flags=re.DOTALL | re.IGNORECASE)
     if fence_match:
         text = fence_match.group(1).strip()
@@ -199,7 +207,6 @@ def _extract_json_from_text(raw_text: str) -> Dict[str, Any]:
     try:
         data = json.loads(text)
     except json.JSONDecodeError:
-        # Tenta localizar o primeiro objeto JSON balanceado no texto
         start = text.find("{")
         end = text.rfind("}")
         if start != -1 and end != -1 and end > start:
@@ -247,7 +254,6 @@ def _match_allowed_genre(genre_val: str, allowed_genres: List[str]) -> str:
     if clean.lower() in by_lower:
         return by_lower[clean.lower()]
 
-    # Correspondência parcial segura caso haja pequena variação de pontuação
     for g in allowed_genres:
         if clean.lower() in g.lower() or g.lower() in clean.lower():
             return g
@@ -357,25 +363,34 @@ def enrich_book_metadata(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     system_instruction = (
         "Você é um bibliotecário e catalogador editorial especialista em literatura brasileira e universal. "
-        "Sua tarefa é completar e higienizar os metadados bibliográficos de um livro em português do Brasil.\n"
+        "Sua tarefa é preencher o máximo possível dos metadados bibliográficos de um livro em português do Brasil, "
+        "para que o usuário possa revisar e validar os dados no formulário.\n"
         "REGRAS IMPORTANTES:\n"
-        "1. Use a ferramenta de busca na web (Google Search) quando disponível para confirmar os dados reais da edição "
-        "específica (especialmente pelo ISBN), como tradutor(a), editora/selo, grupo editorial, páginas e ano.\n"
-        "2. Separe claramente 'authors' (somente o autor original da obra) de 'tradutor' (somente o tradutor da edição "
-        "brasileira). Nunca misture tradutores no campo de autores. Se a obra original já for em língua portuguesa "
-        "(Brasil, Portugal, Angola, etc.), retorne 'tradutor' como string vazia ''. Se não conseguir confirmar o "
-        "tradutor desta edição, também retorne '' (nunca invente um nome).\n"
-        "3. Para 'pais', informe o país de origem do autor / da obra original em português (ex.: 'Reino Unido' para "
-        "Agatha Christie ou Tolkien, mesmo que a edição seja brasileira; 'Brasil' para Machado de Assis).\n"
-        "4. Para 'genre' (Classificação literária), escolha EXATAMENTE uma opção da lista permitida fornecida.\n"
-        "5. Para 'synopsis', escreva uma sinopse editorial fiel e envolvente em português do Brasil (1 a 2 parágrafos, "
-        "sem spoilers do final). Se a descrição da API estiver em inglês, produza a sinopse em português.\n"
-        "6. Para 'genero_autor', informe 'Masculino', 'Feminino' ou 'Misto'.\n"
-        "7. Nunca invente dados incertos: deixe vazio '' (ou 0 em pages) quando não houver confiança."
+        "1. Use a busca na web (Google Search) para localizar a ficha técnica da edição brasileira (Amazon Brasil, "
+        "Skoob, CBL, site da editora, Estante Virtual, etc.), buscando pelo ISBN, título, autor e editora/selo.\n"
+        "2. TRADUTOR ('tradutor'):\n"
+        "   - Separe claramente 'authors' (somente o autor original da obra) de 'tradutor' (somente o tradutor).\n"
+        "   - Se a obra foi escrita originalmente em língua portuguesa (Brasil, Portugal, Angola, Moçambique etc.), "
+        "retorne 'tradutor' como string vazia ''.\n"
+        "   - Se a obra for estrangeira (traduzida para o português), SEMPRE preencha 'tradutor' com o tradutor "
+        "da edição brasileira encontrada pelo ISBN/editora. Se o ISBN específico não trouxer confirmação absoluta, "
+        "forneça o tradutor mais provável/conhecido daquela editora ou da tradução brasileira de referência da obra "
+        "(o usuário prefere receber a melhor sugestão preenchida para conferir e validar do que o campo vazio) "
+        "e mencione brevemente em 'notes' que o campo foi sugerido para conferência.\n"
+        "3. PAÍS ('pais'): informe o país de origem do autor / da obra original em português (ex.: 'Reino Unido' "
+        "para Agatha Christie ou Tolkien, mesmo em edição brasileira; 'Brasil' para Machado de Assis).\n"
+        "4. CLASSIFICAÇÃO LITERÁRIA ('genre'): escolha EXATAMENTE uma opção da lista permitida fornecida.\n"
+        "5. SINOPSE ('synopsis'): escreva uma sinopse editorial fiel, rica e envolvente em português do Brasil "
+        "(1 a 2 parágrafos, sem spoilers do final).\n"
+        "6. GÊNERO DO AUTOR ('genero_autor'): informe 'Masculino', 'Feminino' ou 'Misto'.\n"
+        "7. MELHOR ESTIMATIVA PARA VALIDAÇÃO: para os demais campos (selo, grupo, coleção, ano_pub, pages, formato), "
+        "busque o dado exato primeiro; se houver incerteza sobre a edição específica, preencha com a melhor estimativa "
+        "baseada na edição brasileira principal e avise brevemente no campo 'notes' quais dados são estimados."
     )
 
     user_prompt_parts = [
-        "Complete e valide os dados bibliográficos do livro abaixo.\n",
+        "Complete e valide os dados bibliográficos do livro abaixo. "
+        "O usuário prefere receber os campos preenchidos com a melhor informação/sugestão disponível para depois validar.\n",
         f"Dados atuais do formulário:\n{json.dumps(current_fields, ensure_ascii=False, indent=2)}\n",
         "Lista permitida de Classificações Literárias (campo 'genre'):\n"
         + "\n".join(f"- {g}" for g in allowed_genres),
@@ -391,8 +406,10 @@ def enrich_book_metadata(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     client = genai.Client(api_key=api_key)
     used_search = False
+    sources: List[Dict[str, str]] = []
     fallback_note = ""
 
+    # Tentativa 1: Chamada única combinando Google Search + saída JSON estruturada
     try:
         interaction = client.interactions.create(
             model=model,
@@ -407,28 +424,69 @@ def enrich_book_metadata(payload: Dict[str, Any]) -> Dict[str, Any]:
             store=False,
         )
         used_search = True
+        sources = _extract_sources(interaction)
+        output_text = getattr(interaction, "output_text", None) or ""
     except Exception:
-        # Fallback sem google_search caso a combinação de ferramenta + schema encontre restrição
-        interaction = client.interactions.create(
-            model=model,
-            system_instruction=system_instruction,
-            input=user_prompt,
-            response_format={
-                "type": "text",
-                "mime_type": "application/json",
-                "schema": schema,
-            },
-            store=False,
-        )
-        fallback_note = "Preenchido com base no conhecimento do modelo (sem busca web em tempo real)."
+        # Tentativa 2 (2 etapas): preserva o Google Search em uma etapa de pesquisa
+        # e converte o resultado pesquisado para o JSON estruturado na etapa seguinte.
+        try:
+            search_query_prompt = (
+                f"Pesquise na web a ficha técnica completa da edição brasileira do livro:\n"
+                f"- ISBN: {isbn or 'não informado'}\n"
+                f"- Título: {title or 'não informado'}\n"
+                f"- Autor(es): {authors or 'não informado'}\n"
+                f"- Editora/Selo: {current_fields['selo'] or current_fields['grupo'] or 'não informado'}\n\n"
+                "Traga especialmente: nome do(s) tradutor(es) no Brasil (se obra estrangeira), autor original, "
+                "país de origem do autor, editora/selo, grupo editorial, coleção, ano de publicação, número de páginas, "
+                "formato e um resumo/sinopse em português."
+            )
+            search_interaction = client.interactions.create(
+                model=model,
+                input=search_query_prompt,
+                tools=[{"type": "google_search"}],
+                store=False,
+            )
+            used_search = True
+            sources = _extract_sources(search_interaction)
+            research_text = getattr(search_interaction, "output_text", None) or ""
 
-    output_text = getattr(interaction, "output_text", None) or ""
+            structured_prompt = (
+                f"{user_prompt}\n\n"
+                f"Resultado da pesquisa na web (use como fonte principal para preencher os campos):\n{research_text}"
+            )
+            structured_interaction = client.interactions.create(
+                model=model,
+                system_instruction=system_instruction,
+                input=structured_prompt,
+                response_format={
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": schema,
+                },
+                store=False,
+            )
+            output_text = getattr(structured_interaction, "output_text", None) or ""
+        except Exception:
+            # Tentativa 3: fallback direto pelo conhecimento do modelo com schema JSON
+            interaction = client.interactions.create(
+                model=model,
+                system_instruction=system_instruction,
+                input=user_prompt,
+                response_format={
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": schema,
+                },
+                store=False,
+            )
+            output_text = getattr(interaction, "output_text", None) or ""
+            fallback_note = "Preenchido com base no conhecimento do modelo (sugestões para sua conferência)."
+
     parsed = _extract_json_from_text(output_text)
     fields, notes = _sanitize_fields(parsed, allowed_genres)
-    sources = _extract_sources(interaction) if used_search else []
 
-    if fallback_note and not notes:
-        notes = fallback_note
+    if fallback_note:
+        notes = f"{notes} {fallback_note}".strip() if notes else fallback_note
 
     return {
         "ok": True,
