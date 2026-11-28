@@ -1203,6 +1203,31 @@
       </div>
 
       <div class="modal-body px-4 py-3">
+        <!-- Barra do Assistente de IA (Gemini) -->
+        <div id="bookModalAiBar" class="p-2 px-3 mb-3 rounded-3 border" style="background: linear-gradient(135deg, rgba(79, 70, 229, 0.06) 0%, rgba(197, 155, 39, 0.08) 100%); border-color: rgba(79, 70, 229, 0.22) !important;">
+          <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+            <div class="d-flex align-items-center gap-2">
+              <span class="badge rounded-pill d-inline-flex align-items-center gap-1" style="background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); color: #fff; font-size: 0.72rem; padding: 4px 9px;">
+                <i class="bi bi-stars"></i> Gemini IA
+              </span>
+              <span class="small text-muted" style="font-size: 0.8rem;">
+                Preenche automaticamente dados faltantes (sinopse, classificação literária, autor, tradutor, país...)
+              </span>
+            </div>
+            <div class="d-flex align-items-center gap-1">
+              <button type="button" class="btn btn-sm fw-semibold shadow-sm d-inline-flex align-items-center gap-1" id="btnAiEnrichMissing" onclick="enrichBookWithAI({ overwrite: false })" style="background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); color: #fff; border: none; font-size: 0.78rem; padding: 4px 12px;" title="Preencher apenas os campos vazios usando IA (Gemini)">
+                <i class="bi bi-stars" id="iconAiEnrich"></i>
+                <span class="spinner-border spinner-border-sm d-none" id="spinnerAiEnrich" role="status" aria-hidden="true"></span>
+                <span>Completar com IA</span>
+              </button>
+              <button type="button" class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1" id="btnAiEnrichAll" onclick="enrichBookWithAI({ overwrite: true })" style="font-size: 0.76rem; padding: 4px 9px;" title="Reavaliar e atualizar todos os campos bibliográficos com IA">
+                <i class="bi bi-arrow-repeat"></i> <span class="d-none d-sm-inline">Reavaliar tudo</span>
+              </button>
+            </div>
+          </div>
+          <div id="bookAiFeedback" class="d-none mt-2"></div>
+        </div>
+
         <form id="bookForm" class="needs-validation" novalidate>
           <div class="tab-content" id="bookModalTabContent">
             
@@ -1674,6 +1699,9 @@
               </button>
               <button class="btn btn-primary btn-sm rounded-pill d-flex align-items-center justify-content-center gap-2" id="detailEditBtn">
                 <i class="bi bi-pencil-square"></i> Editar Livro
+              </button>
+              <button class="btn btn-sm rounded-pill d-flex align-items-center justify-content-center gap-2 fw-semibold shadow-sm" id="detailAiEnrichBtn" style="background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); color: #fff; border: none;" title="Abrir edição e preencher dados faltantes com IA (Gemini)">
+                <i class="bi bi-stars"></i> Completar com IA
               </button>
               <a href="#" target="_blank" class="btn btn-outline-warning btn-sm text-dark rounded-pill d-flex align-items-center justify-content-center gap-2" id="detailAmazonBtn">
                 <i class="bi bi-amazon"></i> Ver na Amazon
@@ -5172,7 +5200,264 @@
         });
     }
 
-    // Busca automática e combinada de metadados de livros por ISBN (BrasilAPI + Google Books + OpenLibrary)
+    const STANDARD_LITERARY_GENRES = [
+        'Romance',
+        'Contos & Novelas',
+        'Crônica',
+        'Poesia (Lírico)',
+        'Épico & Epopeia',
+        'Teatro & Drama (Tragédia/Comédia)',
+        'Filosofia & Pensamento',
+        'Ensaio & Crítica',
+        'Literatura Fantástica',
+        'Literatura de Ficção Científica',
+        'Literatura de Terror / Gótica',
+        'Literatura Policial / de Mistério',
+        'Literatura Histórica',
+        'Literatura Regionalista',
+        'Literatura de Viagem',
+        'Literatura Engajada (de Combate)',
+        'Literatura Didática / Moralizante (Fábulas)',
+        'Literatura Confessional / Autoficção',
+        'Literatura de Testemunho',
+        'Literatura Infantojuvenil',
+        'Literatura Marginal / Periférica',
+        'Biografia & Memórias',
+        'Acadêmico & Ciências Humanas',
+        'Mitologia & Folclore'
+    ];
+
+    function resetAiFeedback() {
+        $('#bookAiFeedback').addClass('d-none').empty();
+    }
+
+    function setAiFeedback(html, variant = 'info') {
+        const $fb = $('#bookAiFeedback');
+        const styles = {
+            loading: 'bg-white border border-primary-subtle text-primary',
+            success: 'bg-success-subtle border border-success-subtle text-success-emphasis',
+            warning: 'bg-warning-subtle border border-warning-subtle text-warning-emphasis',
+            danger: 'bg-danger-subtle border border-danger-subtle text-danger-emphasis',
+            info: 'bg-light border text-secondary'
+        };
+        const cls = styles[variant] || styles.info;
+        $fb.removeClass('d-none').html(`
+            <div class="rounded-2 px-2 py-2 small d-flex justify-content-between align-items-start gap-2 ${cls}" style="font-size: 0.78rem; line-height: 1.45;">
+                <div class="flex-grow-1">${html}</div>
+                ${variant !== 'loading' ? '<button type="button" class="btn-close" style="font-size: 0.65rem;" aria-label="Fechar" onclick="resetAiFeedback()"></button>' : ''}
+            </div>
+        `);
+    }
+
+    function getAllowedLiteraryGenres() {
+        const fromDb = (globalDropdownLists && Array.isArray(globalDropdownLists['generos_literarios']))
+            ? globalDropdownLists['generos_literarios']
+            : [];
+        return [...new Set([...STANDARD_LITERARY_GENRES, ...fromDb])].filter(Boolean);
+    }
+
+    function getBookFormSnapshot() {
+        const getMulti = (sel) => {
+            const v = $(sel).val();
+            return Array.isArray(v) ? v.join(', ') : (v || '');
+        };
+        return {
+            isbn: ($('#f_isbn').val() || '').trim(),
+            title: ($('#f_title').val() || '').trim(),
+            authors: getMulti('#f_authors').trim(),
+            tradutor: getMulti('#f_tradutor').trim(),
+            pais: ($('#f_pais').val() || '').trim(),
+            ano_pub: ($('#f_ano_pub').val() || '').trim(),
+            selo: ($('#f_selo').val() || '').trim(),
+            grupo: ($('#f_grupo').val() || '').trim(),
+            colecao: ($('#f_colecao').val() || '').trim(),
+            pages: ($('#f_pages').val() || '').trim(),
+            genre: ($('#f_genre').val() || '').trim(),
+            genero_autor: ($('#f_genero_autor').val() || '').trim(),
+            formato: ($('#f_formato').val() || '').trim(),
+            synopsis: ($('#f_synopsis').val() || '').trim()
+        };
+    }
+
+    // Enriquecimento inteligente com Gemini IA (preenche campos faltantes ou reavalia todos)
+    async function enrichBookWithAI(options = {}) {
+        const {
+            overwrite = false,
+            autoTriggered = false,
+            apiContext = null,
+            allowFixGuessedPais = false,
+            allowFixRawGenre = false
+        } = options;
+
+        const current = getBookFormSnapshot();
+        if (!current.isbn && !current.title) {
+            if (!autoTriggered) {
+                setAiFeedback('<i class="bi bi-exclamation-circle me-1"></i>Informe ao menos o <strong>ISBN</strong> ou o <strong>Título</strong> do livro antes de consultar a IA.', 'warning');
+            }
+            return { ok: false, filledCount: 0 };
+        }
+
+        const btnMissing = $('#btnAiEnrichMissing');
+        const btnAll = $('#btnAiEnrichAll');
+        const iconAi = $('#iconAiEnrich');
+        const spinnerAi = $('#spinnerAiEnrich');
+
+        btnMissing.prop('disabled', true);
+        btnAll.prop('disabled', true);
+        iconAi.addClass('d-none');
+        spinnerAi.removeClass('d-none');
+
+        setAiFeedback(
+            '<span class="spinner-border spinner-border-sm me-2" role="status"></span>' +
+            (overwrite
+                ? '<strong>IA (Gemini)</strong> reavaliando todos os metadados da obra na web...'
+                : '<strong>IA (Gemini)</strong> pesquisando e preenchendo os dados faltantes (sinopse, classificação, tradutor, autor, país)...'),
+            'loading'
+        );
+
+        try {
+            const resp = await fetch('/api/ai/enrich-book', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    ...current,
+                    api_raw: apiContext || undefined,
+                    allowed_genres: getAllowedLiteraryGenres(),
+                    overwrite
+                })
+            });
+
+            const data = await resp.json().catch(() => ({}));
+            if (!resp.ok || !data.ok || !data.fields) {
+                const isNotConfigured = data.code === 'AI_NOT_CONFIGURED' || resp.status === 503;
+                const msg = escapeHtmlStr(data.error || 'Não foi possível consultar a IA no momento.');
+                if (isNotConfigured && autoTriggered) {
+                    setAiFeedback(
+                        `<i class="bi bi-info-circle me-1"></i>Dados básicos carregados pelas APIs públicas. Para completar campos faltantes automaticamente com IA, configure <code>GEMINI_API_KEY</code> nas variáveis de ambiente da Vercel.`,
+                        'info'
+                    );
+                } else {
+                    setAiFeedback(`<i class="bi bi-exclamation-triangle-fill me-1"></i>${msg}`, isNotConfigured ? 'warning' : 'danger');
+                }
+                return { ok: false, filledCount: 0, error: data.error };
+            }
+
+            const f = data.fields;
+            const filledLabels = [];
+
+            const isEmpty = (v) => v === null || v === undefined || String(v).trim() === '';
+            const shouldFill = (currentVal, extraCondition = false) => overwrite || isEmpty(currentVal) || extraCondition;
+
+            if (!isEmpty(f.title) && shouldFill(current.title)) {
+                $('#f_title').val(f.title);
+                filledLabels.push('Título');
+            }
+
+            // Se a API pública (ex: BrasilAPI) misturou o tradutor dentro do campo de autores, separa automaticamente
+            const tradutorMixedInAuthors = !isEmpty(f.tradutor) && !isEmpty(current.authors) &&
+                f.tradutor.split(',').some(t => t.trim() && current.authors.toLowerCase().includes(t.trim().toLowerCase()));
+
+            if (!isEmpty(f.authors) && shouldFill(current.authors, tradutorMixedInAuthors && f.authors.toLowerCase() !== current.authors.toLowerCase())) {
+                setSelect2Val('#f_authors', f.authors, true);
+                filledLabels.push('Autor(e)');
+            }
+
+            if (!isEmpty(f.tradutor) && shouldFill(current.tradutor)) {
+                setSelect2Val('#f_tradutor', f.tradutor, true);
+                filledLabels.push('Tradutor(e)');
+            }
+
+            if (!isEmpty(f.pais) && shouldFill(current.pais, allowFixGuessedPais)) {
+                const normPais = (typeof normalizeCountryName === 'function') ? normalizeCountryName(f.pais) : f.pais;
+                setSelect2Val('#f_pais', normPais, false);
+                filledLabels.push('País');
+            }
+
+            if (!isEmpty(f.ano_pub) && shouldFill(current.ano_pub)) {
+                $('#f_ano_pub').val(f.ano_pub);
+                filledLabels.push('Ano de Publicação');
+            }
+
+            if (!isEmpty(f.selo) && shouldFill(current.selo)) {
+                setSelect2Val('#f_selo', f.selo, false);
+                filledLabels.push('Selo');
+            }
+
+            if (!isEmpty(f.grupo) && shouldFill(current.grupo)) {
+                setSelect2Val('#f_grupo', f.grupo, false);
+                filledLabels.push('Grupo');
+            }
+
+            if (!isEmpty(f.colecao) && shouldFill(current.colecao)) {
+                setSelect2Val('#f_colecao', f.colecao, false);
+                filledLabels.push('Coleção');
+            }
+
+            if (!isEmpty(f.pages) && Number(f.pages) > 0 && shouldFill(current.pages)) {
+                $('#f_pages').val(Number(f.pages));
+                filledLabels.push('Páginas');
+            }
+
+            if (!isEmpty(f.genre) && shouldFill(current.genre, allowFixRawGenre)) {
+                setSelect2Val('#f_genre', f.genre, false);
+                filledLabels.push('Classificação literária');
+            }
+
+            if (!isEmpty(f.genero_autor) && shouldFill(current.genero_autor)) {
+                setSelect2Val('#f_genero_autor', f.genero_autor, false);
+                filledLabels.push('Gênero do autor');
+            }
+
+            if (!isEmpty(f.formato) && shouldFill(current.formato)) {
+                setSelect2Val('#f_formato', f.formato, false);
+                filledLabels.push('Formato');
+            }
+
+            if (!isEmpty(f.synopsis) && shouldFill(current.synopsis)) {
+                $('#f_synopsis').val(f.synopsis);
+                filledLabels.push('Sinopse');
+            }
+
+            updateAllRequiredLabels();
+
+            let sourcesHtml = '';
+            if (Array.isArray(data.sources) && data.sources.length > 0) {
+                const links = data.sources.slice(0, 4).map(s => {
+                    const safeUrl = escapeHtmlStr(s.url || '');
+                    const safeTitle = escapeHtmlStr(s.title || s.url || 'Fonte');
+                    return `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="badge bg-white text-primary border text-decoration-none">${safeTitle}</a>`;
+                }).join(' ');
+                sourcesHtml = `<div class="mt-1 d-flex align-items-center gap-1 flex-wrap"><span class="text-muted">Fontes:</span> ${links}</div>`;
+            }
+
+            const notesHtml = data.notes ? `<div class="mt-1 text-muted">${escapeHtmlStr(data.notes)}</div>` : '';
+
+            if (filledLabels.length > 0) {
+                setAiFeedback(
+                    `<i class="bi bi-check-circle-fill me-1"></i><strong>IA (${escapeHtmlStr(data.model || 'Gemini')}) preencheu ${filledLabels.length} campo(s):</strong> ${filledLabels.map(escapeHtmlStr).join(', ')}.${notesHtml}${sourcesHtml}`,
+                    'success'
+                );
+            } else {
+                setAiFeedback(
+                    `<i class="bi bi-check2-all me-1"></i>Todos os campos disponíveis já estavam preenchidos ou não houve novos dados seguros para adicionar.${notesHtml}${sourcesHtml}`,
+                    'info'
+                );
+            }
+
+            return { ok: true, filledCount: filledLabels.length, fields: f };
+        } catch (err) {
+            console.error('Erro ao enriquecer livro com IA:', err);
+            setAiFeedback(`<i class="bi bi-exclamation-triangle-fill me-1"></i>Erro de comunicação com a IA: ${escapeHtmlStr(err.message)}`, 'danger');
+            return { ok: false, filledCount: 0, error: err.message };
+        } finally {
+            btnMissing.prop('disabled', false);
+            btnAll.prop('disabled', false);
+            iconAi.removeClass('d-none');
+            spinnerAi.addClass('d-none');
+        }
+    }
+
+    // Busca automática e combinada de metadados de livros por ISBN (BrasilAPI + Google Books + OpenLibrary + IA Gemini)
     async function fetchIsbnMetadata() {
         const rawIsbn = $('#f_isbn').val() || '';
         const cleanIsbn = rawIsbn.replace(/[^0-9X]/gi, '').trim();
@@ -5189,6 +5474,12 @@
         btn.prop('disabled', true);
         icon.addClass('d-none');
         spinner.removeClass('d-none');
+        resetAiFeedback();
+
+        let shouldRunAi = false;
+        let allowFixGuessedPais = false;
+        let allowFixRawGenre = false;
+        let apiContext = null;
 
         try {
             // Consulta combinada e paralela em APIs públicas gratuitas
@@ -5201,8 +5492,53 @@
             const googleInfo = resGoogle && resGoogle.items && resGoogle.items.length > 0 ? resGoogle.items[0].volumeInfo : null;
             const olInfo = resOL ? resOL[`ISBN:${cleanIsbn}`] : null;
 
+            apiContext = {
+                brasilapi: resBrasil ? {
+                    title: resBrasil.title,
+                    subtitle: resBrasil.subtitle,
+                    authors: resBrasil.authors,
+                    publisher: resBrasil.publisher,
+                    year: resBrasil.year,
+                    page_count: resBrasil.page_count,
+                    format: resBrasil.format,
+                    subjects: resBrasil.subjects,
+                    synopsis: resBrasil.synopsis
+                } : null,
+                google_books: googleInfo ? {
+                    title: googleInfo.title,
+                    subtitle: googleInfo.subtitle,
+                    authors: googleInfo.authors,
+                    publisher: googleInfo.publisher,
+                    publishedDate: googleInfo.publishedDate,
+                    pageCount: googleInfo.pageCount,
+                    categories: googleInfo.categories,
+                    language: googleInfo.language,
+                    description: googleInfo.description
+                } : null,
+                open_library: olInfo ? {
+                    title: olInfo.title,
+                    authors: (olInfo.authors || []).map(a => a.name),
+                    publishers: (olInfo.publishers || []).map(p => p.name),
+                    publish_date: olInfo.publish_date,
+                    number_of_pages: olInfo.number_of_pages,
+                    subjects: (olInfo.subjects || []).slice(0, 8).map(s => s.name)
+                } : null
+            };
+
             if (!resBrasil && !googleInfo && !olInfo) {
-                alert('Nenhuma informação encontrada para este ISBN nas bases de dados gratuitas consultadas (BrasilAPI, Google Books e OpenLibrary).');
+                // Nenhuma API pública encontrou o ISBN: tenta automaticamente com a IA (Gemini + Google Search)
+                btn.prop('disabled', false);
+                icon.removeClass('d-none');
+                spinner.addClass('d-none');
+
+                const aiRes = await enrichBookWithAI({
+                    overwrite: false,
+                    autoTriggered: true,
+                    apiContext: { note: 'Nenhuma das APIs públicas (BrasilAPI, Google Books, OpenLibrary) encontrou este ISBN.' }
+                });
+                if (!aiRes.ok || aiRes.filledCount === 0) {
+                    alert('Nenhuma informação encontrada para este ISBN nas bases gratuitas nem na busca com IA.');
+                }
                 return;
             }
 
@@ -5278,6 +5614,10 @@
             if (genres && genres.length > 0) {
                 const mainGenre = genres[0];
                 setSelect2Val('#f_genre', mainGenre, false);
+                const allowed = getAllowedLiteraryGenres().map(g => g.toLowerCase());
+                if (!allowed.includes(String(mainGenre).trim().toLowerCase())) {
+                    allowFixRawGenre = true;
+                }
             }
 
             // 7. FORMATO (Brochura, Capa Dura, E-book)
@@ -5292,9 +5632,12 @@
             }
             setSelect2Val('#f_formato', detectedFormat, false);
 
-            // 8. PAÍS
+            // 8. PAÍS (mantém heurística inicial, mas permite que a IA corrija para o país real do autor/obra original)
             if (resBrasil || googleInfo?.language === 'pt') {
-                setSelect2Val('#f_pais', 'Brasil', false);
+                if (!$('#f_pais').val()) {
+                    setSelect2Val('#f_pais', 'Brasil', false);
+                    allowFixGuessedPais = true;
+                }
             }
 
             // 9. SINOPSE
@@ -5317,6 +5660,19 @@
             // Atualiza cores dos labels obrigatórios que foram preenchidos
             updateAllRequiredLabels();
 
+            // Verifica se faltam dados importantes para completar automaticamente via IA (Gemini)
+            const snap = getBookFormSnapshot();
+            shouldRunAi = (
+                !snap.synopsis ||
+                !snap.tradutor ||
+                !snap.genre || allowFixRawGenre ||
+                !snap.authors ||
+                !snap.pais || allowFixGuessedPais ||
+                !snap.genero_autor ||
+                !snap.selo || !snap.grupo ||
+                !snap.pages || !snap.ano_pub
+            );
+
         } catch (error) {
             console.error('Erro ao buscar dados do ISBN:', error);
             alert('Ocorreu um erro ao consultar as APIs do ISBN. Tente novamente ou preencha manualmente.');
@@ -5324,6 +5680,16 @@
             btn.prop('disabled', false);
             icon.removeClass('d-none');
             spinner.addClass('d-none');
+        }
+
+        if (shouldRunAi) {
+            await enrichBookWithAI({
+                overwrite: false,
+                autoTriggered: true,
+                apiContext,
+                allowFixGuessedPais,
+                allowFixRawGenre
+            });
         }
     }
 
@@ -5657,6 +6023,15 @@
             setTimeout(() => editBook(book.id), 300);
         });
 
+        $('#detailAiEnrichBtn').off('click').on('click', () => {
+            const detailsModal = bootstrap.Modal.getInstance(document.getElementById('bookDetailsModal'));
+            if (detailsModal) detailsModal.hide();
+            setTimeout(() => {
+                editBook(book.id);
+                setTimeout(() => enrichBookWithAI({ overwrite: false }), 350);
+            }, 300);
+        });
+
         const amazonUrl = book.isbn 
             ? `https://www.amazon.com.br/s?k=${book.isbn.replace(/[^0-9X]/gi, '')}` 
             : `https://www.amazon.com.br/s?k=${encodeURIComponent(book.title + ' ' + (book.authors||''))}`;
@@ -5791,6 +6166,26 @@
                 const gRes = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${query}&maxResults=1`).then(r => r.ok ? r.json() : null).catch(() => null);
                 if (gRes && gRes.items && gRes.items.length > 0) {
                     synopsis = gRes.items[0].volumeInfo.description || '';
+                }
+            }
+
+            // 3. Fallback inteligente com IA (Gemini)
+            if (!synopsis) {
+                btn.html('<span class="spinner-border spinner-border-sm me-1"></span>Gerando com IA...');
+                const aiRes = await fetch('/api/ai/enrich-book', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        isbn: book.isbn || '',
+                        title: book.title || '',
+                        authors: book.authors || '',
+                        selo: book.selo || '',
+                        ano_pub: book.ano_pub || '',
+                        allowed_genres: getAllowedLiteraryGenres()
+                    })
+                }).then(r => r.ok ? r.json() : null).catch(() => null);
+                if (aiRes && aiRes.ok && aiRes.fields && aiRes.fields.synopsis) {
+                    synopsis = aiRes.fields.synopsis;
                 }
             }
         } catch(err) {
@@ -6151,6 +6546,7 @@ service cloud.firestore {
         $('#btnRestaurarDicaOriginal').hide();
         $('#herancaEditDicaContainer').hide().empty();
         clearCoverModal();
+        resetAiFeedback();
         document.getElementById('bookModalLabel').innerText = 'Novo Livro';
         $('#btnDeleteBookModal').addClass('d-none');
         updateAllRequiredLabels();
@@ -6271,6 +6667,7 @@ service cloud.firestore {
         renderHerancaModalPreview(effectivePrio, effectiveDica, effectiveEditoras, defaultDica, isCustom);
 
         updateAllRequiredLabels();
+        resetAiFeedback();
         $('#btnDeleteBookModal').removeClass('d-none');
         if (initialTab === 'heranca' || initialTab === 'tab-heranca') {
             $('#tab-heranca-btn').tab('show');

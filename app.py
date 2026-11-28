@@ -1,19 +1,65 @@
-from flask import Flask, render_template, send_from_directory
 import os
+from flask import Flask, jsonify, render_template, request, send_from_directory
+
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
+from ai_service import enrich_book_metadata, get_gemini_model, is_ai_configured
 
 app = Flask(__name__)
+
 
 @app.route('/')
 def index():
     return render_template('index.html')
 
+
 @app.route('/manifest.json')
 def manifest():
     return send_from_directory('static', 'manifest.json', mimetype='application/json')
 
+
 @app.route('/sw.js')
 def service_worker():
     return send_from_directory('static', 'sw.js', mimetype='application/javascript')
+
+
+@app.route('/api/ai/status', methods=['GET'])
+def ai_status():
+    return jsonify({
+        'configured': is_ai_configured(),
+        'model': get_gemini_model(),
+    })
+
+
+@app.route('/api/ai/enrich-book', methods=['POST'])
+def api_enrich_book():
+    if not is_ai_configured():
+        return jsonify({
+            'ok': False,
+            'error': 'Chave GEMINI_API_KEY não configurada no servidor. Configure a variável GEMINI_API_KEY na Vercel ou no arquivo .env local.',
+            'code': 'AI_NOT_CONFIGURED',
+        }), 503
+
+    payload = request.get_json(silent=True) or {}
+    try:
+        result = enrich_book_metadata(payload)
+        return jsonify(result), 200
+    except ValueError as err:
+        return jsonify({'ok': False, 'error': str(err), 'code': 'INVALID_INPUT'}), 400
+    except RuntimeError as err:
+        return jsonify({'ok': False, 'error': str(err), 'code': 'AI_NOT_CONFIGURED'}), 503
+    except Exception as err:
+        app.logger.exception('Erro ao enriquecer metadados do livro com Gemini')
+        return jsonify({
+            'ok': False,
+            'error': f'Erro ao consultar a IA (Gemini): {err}',
+            'code': 'AI_ERROR',
+        }), 502
+
 
 if __name__ == '__main__':
     app.run(debug=True, port=5000)
