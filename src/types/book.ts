@@ -1,0 +1,167 @@
+export interface ReadingSession {
+  date: string;
+  page_reached: number;
+  pages_read: number;
+  notes?: string;
+  timestamp?: string;
+}
+
+export interface HerancaDicaInfo {
+  prioridade: number | null;
+  titulo: string;
+  autor: string;
+  grupo: string;
+  dica: string;
+  editoras_sugeridas: string[];
+  candidato_luxo: boolean;
+  ja_possui_ou_verificar: boolean;
+  integral: boolean;
+  is_custom?: boolean;
+  default_dica?: string;
+  default_prioridade?: number | null;
+  default_editoras?: string;
+}
+
+export interface Book {
+  id: string;
+  title: string;
+  isbn: string;
+  authors: string;
+  tradutor: string;
+  pais: string;
+  ano_pub: string;
+  selo: string;
+  grupo: string;
+  publisher?: string;
+  colecao: string;
+  genre: string;
+  formato: string;
+  status: string;
+  pages: string;
+  genero_autor: string;
+  indicacao: string;
+  porque_li: string;
+  como_adquiri: string;
+  mes_leitura: string;
+  ano_leitura: string;
+  releitura: string;
+  melhores: string;
+  nota: string;
+  synopsis: string;
+  aquisicao: string;
+  preco: number | string;
+  ano_compra: number | string;
+  paginas_lidas: number;
+  reading_sessions: ReadingSession[];
+  cover_url: string;
+  heranca_fase: string;
+  heranca_ano: string;
+  heranca_papel: string;
+  heranca_ordem: number | string;
+  heranca_motivo: string;
+  heranca_capadura: boolean;
+  heranca_costurado: boolean;
+  heranca_papelalcalino: boolean;
+  heranca_traducao: boolean;
+  heranca_dica_personalizada: string;
+  heranca_prioridade_personalizada: number | string;
+  heranca_editoras_personalizadas: string | string[];
+  heranca_dica_info: HerancaDicaInfo | null;
+  heranca_prioridade_compra: number | null;
+  addedAt: unknown;
+  raw_data?: Record<string, unknown>;
+}
+
+export interface DropdownLists {
+  autores?: string[];
+  tradutores?: string[];
+  paises?: string[];
+  selos?: string[];
+  grupos?: string[];
+  colecoes?: string[];
+  generos_literarios?: string[];
+  formatos?: string[];
+  generos_autor?: string[];
+  motivos_leitura?: string[];
+  aquisicoes?: string[];
+  meses?: string[];
+  anos?: string[];
+  status?: string[];
+  como_adquiri?: string[];
+  [key: string]: string[] | undefined;
+}
+
+export interface SidebarFilterState {
+  status: string[];
+  aquisicao: string[];
+  anos_compra: string[];
+  heranca_fases: string[];
+  heranca_papeis: string[];
+  paises: string[];
+  generos: string[];
+  selos: string[];
+  autores: string[];
+}
+
+export type QuickStatusFilter = "all" | "adquirido" | "desejo" | "lendo" | "lido";
+export type FormatFilter = "all" | "Brochura" | "Capa Dura" | "E-book";
+export type ViewMode = "cards" | "covers" | "table" | "stats" | "insights" | "heranca";
+export type SortOption =
+  | "recentes"
+  | "antigos"
+  | "prioridade_compra"
+  | "heranca_ordem"
+  | "melhor_nota"
+  | "ano_compra"
+  | "ano_leitura"
+  | "pub_nova"
+  | "pub_antiga"
+  | "az"
+  | "za"
+  | "pais"
+  | "mais_paginas"
+  | "menos_paginas";
+
+export type GroupOption =
+  | "none"
+  | "pais"
+  | "heranca_fase"
+  | "heranca_ano"
+  | "heranca_papel"
+  | "authors"
+  | "selo"
+  | "colecao"
+  | "genre"
+  | "formato";
+
+export interface ToastMessage {
+  id: string;
+  type: "success" | "error" | "info" | "warning";
+  title: string;
+  description?: string;
+}
+
+export interface AiEnrichResponse {
+  ok: boolean;
+  model?: string;
+  used_search?: boolean;
+  fields?: {
+    title?: string;
+    authors?: string;
+    tradutor?: string;
+    pais?: string;
+    ano_pub?: string;
+    selo?: string;
+    grupo?: string;
+    colecao?: string;
+    pages?: number | string;
+    genre?: string;
+    genero_autor?: string;
+    formato?: string;
+    synopsis?: string;
+  };
+  sources?: Array<{ title: string; url: string }>;
+  notes?: string;
+  error?: string;
+  code?: string;
+}

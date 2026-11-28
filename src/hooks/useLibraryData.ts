@@ -1,0 +1,331 @@
+import { useCallback, useEffect, useState } from "react";
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  onSnapshot,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from "firebase/firestore";
+import { onAuthStateChanged, type User } from "firebase/auth";
+import { auth, db } from "../lib/firebase";
+import {
+  getRaw,
+  normalizeHerancaAno,
+  STANDARD_LITERARY_GENRES,
+} from "../lib/bookUtils";
+import { normalizeCountryName, PRELOADED_BOOK_PAIS } from "../data/paises";
+import { resolveBookHerancaDica } from "../data/herancaDicas";
+import type { Book, DropdownLists, HerancaDicaInfo, ReadingSession, ToastMessage } from "../types/book";
+
+function extractTimestampMs(val: unknown): number {
+  if (!val) return 0;
+  if (typeof val === "object" && val !== null) {
+    const obj = val as { toMillis?: () => number; seconds?: number };
+    if (typeof obj.toMillis === "function") return obj.toMillis();
+    if (typeof obj.seconds === "number") return obj.seconds * 1000;
+  }
+  const parsed = new Date(String(val)).getTime();
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+export function useToasts() {
+  const [toasts, setToasts] = useState<Array<ToastMessage & { open: boolean }>>([]);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.map((t) => (t.id === id ? { ...t, open: false } : t)));
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 280);
+  }, []);
+
+  const pushToast = useCallback(
+    (msg: Omit<ToastMessage, "id">, durationMs = 4200) => {
+      const id = `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [...prev.slice(-3), { ...msg, id, open: false }]);
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          setToasts((prev) => prev.map((t) => (t.id === id ? { ...t, open: true } : t)));
+        });
+      });
+      if (durationMs > 0) {
+        window.setTimeout(() => dismissToast(id), durationMs);
+      }
+      return id;
+    },
+    [dismissToast]
+  );
+
+  return { toasts, pushToast, dismissToast };
+}
+
+export function useLibraryData() {
+  const [user, setUser] = useState<User | null>(null);
+  const [books, setBooks] = useState<Book[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [dropdownLists, setDropdownLists] = useState<DropdownLists>({
+    generos_literarios: [...STANDARD_LITERARY_GENRES],
+  });
+
+  useEffect(() => {
+    return onAuthStateChanged(auth, (u) => setUser(u));
+  }, []);
+
+  useEffect(() => {
+    const unsub = onSnapshot(
+      collection(db, "books"),
+      (snapshot) => {
+        const list: Book[] = [];
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() as Record<string, unknown>;
+          const raw = (data.raw_data as Record<string, unknown>) || {};
+          const rawAuthors = data.authors;
+          const authors = Array.isArray(rawAuthors)
+            ? rawAuthors.join(", ")
+            : String(rawAuthors || "");
+
+          const bookGenre =
+            String(data.genre || "") ||
+            getRaw(raw, [
+              "Classificação literária",
+              "Classificação",
+              "Categoria literária",
+              "Categoria literaria",
+              "Categoria",
+              "Gênero",
+              "Genero",
+              "genre",
+            ]);
+
+          const preloadedPais = (PRELOADED_BOOK_PAIS as Record<string, string>)[docSnap.id] || "";
+          const rawPais =
+            String(data.pais || "") ||
+            getRaw(raw, ["País de publicação da obra original", "País", "pais", "Pais"]) ||
+            preloadedPais;
+          const normalizedPais = (normalizeCountryName(rawPais) as string) || "";
+
+          const paginasLidasRaw =
+            data.paginas_lidas !== undefined
+              ? data.paginas_lidas
+              : getRaw(raw, ["Páginas Lidas", "Paginas Lidas"]) || 0;
+
+          const sessionsRaw = Array.isArray(data.reading_sessions)
+            ? data.reading_sessions
+            : Array.isArray(raw["reading_sessions"])
+              ? raw["reading_sessions"]
+              : [];
+
+          const bookObj: Book = {
+            id: docSnap.id,
+            melhores: getRaw(raw, ["Melhores do ano?", "Melhores do ano"]),
+            title: String(data.title || "Sem Título"),
+            isbn: String(data.isbn || ""),
+            authors,
+            tradutor: getRaw(raw, ["Tradutor", "Tradutor(e)"]),
+            pais: normalizedPais,
+            ano_pub: getRaw(raw, ["Ano de Publicação", "Ano"]),
+            selo: getRaw(raw, ["Selo"]),
+            grupo: getRaw(raw, ["Grupo editorial", "Grupo"]),
+            publisher: String(data.publisher || ""),
+            colecao: String(data.colecao || "") || getRaw(raw, ["Coleção", "Colecao", "Coleções"]),
+            genre: bookGenre,
+            formato: getRaw(raw, ["Formato"]),
+            status: String(data.status || "") || getRaw(raw, ["Status"]),
+            pages: String(data.pages ?? ""),
+            genero_autor: getRaw(raw, ["Gênero do autor", "Gênero d(e) autor(e)"]),
+            indicacao: getRaw(raw, ["Indicação"]),
+            porque_li: getRaw(raw, ["Por que li?"]),
+            como_adquiri: getRaw(raw, ["Como adquiri"]),
+            mes_leitura: getRaw(raw, ["Mês de leitura"]),
+            ano_leitura: getRaw(raw, ["Ano de Leitura"]),
+            releitura: getRaw(raw, ["Releitura?"]),
+            nota: String(data.nota || "") || getRaw(raw, ["Nota"]),
+            synopsis:
+              String(data.synopsis || "") ||
+              getRaw(raw, ["Sinopse", "Synopsis", "Descricao", "Descrição"]),
+            aquisicao:
+              String(data.aquisicao || "") ||
+              getRaw(raw, ["Aquisição", "Aquisicao", "Situação"]),
+            preco:
+              data.preco !== undefined && data.preco !== null && data.preco !== ""
+                ? (data.preco as number | string)
+                : getRaw(raw, ["Preço Pago", "Preço", "Preco", "Valor", "Preço pago"]),
+            ano_compra:
+              (data.ano_compra as number | string) ||
+              getRaw(raw, ["Ano de Compra", "Ano Compra", "Ano de Aquisição", "Ano Aquisição"]),
+            paginas_lidas: parseInt(String(paginasLidasRaw), 10) || 0,
+            reading_sessions: sessionsRaw as ReadingSession[],
+            cover_url: String(data.cover_url || ""),
+            heranca_fase:
+              String(data.heranca_fase || "") || getRaw(raw, ["Fase do Plano", "Herança Fase"]),
+            heranca_ano: normalizeHerancaAno(
+              data.heranca_ano || getRaw(raw, ["Ano do Plano", "Herança Ano"])
+            ),
+            heranca_papel:
+              String(data.heranca_papel || "") || getRaw(raw, ["Papel no Plano", "Herança Papel"]),
+            heranca_ordem:
+              (data.heranca_ordem as number | string) ||
+              getRaw(raw, ["Ordem no Ano", "Herança Ordem"]),
+            heranca_motivo:
+              String(data.heranca_motivo || "") ||
+              getRaw(raw, ["Livro-Tombo", "Motivo Herança", "Por que entrou na herança?"]),
+            heranca_capadura: Boolean(data.heranca_capadura || raw["Capa Dura Herança"]),
+            heranca_costurado: Boolean(data.heranca_costurado || raw["Costurado Herança"]),
+            heranca_papelalcalino: Boolean(
+              data.heranca_papelalcalino || raw["Papel Alcalino Herança"]
+            ),
+            heranca_traducao: Boolean(
+              data.heranca_traducao || raw["Tradução Referência Herança"]
+            ),
+            heranca_dica_personalizada:
+              data.heranca_dica_personalizada !== undefined
+                ? String(data.heranca_dica_personalizada)
+                : getRaw(raw, [
+                    "Dica de Edição & Curadoria",
+                    "Dica Personalizada",
+                    "heranca_dica_personalizada",
+                  ]),
+            heranca_prioridade_personalizada:
+              data.heranca_prioridade_personalizada !== undefined
+                ? (data.heranca_prioridade_personalizada as number | string)
+                : getRaw(raw, [
+                    "Prioridade Personalizada",
+                    "Prioridade na Fila de Compra",
+                    "heranca_prioridade_personalizada",
+                  ]),
+            heranca_editoras_personalizadas:
+              data.heranca_editoras_personalizadas !== undefined
+                ? (data.heranca_editoras_personalizadas as string | string[])
+                : getRaw(raw, [
+                    "Editoras Personalizadas",
+                    "Editoras Recomendadas",
+                    "heranca_editoras_personalizadas",
+                  ]),
+            heranca_dica_info: null,
+            heranca_prioridade_compra: null,
+            addedAt: data.addedAt || null,
+            raw_data: raw,
+          };
+
+          const dica = resolveBookHerancaDica(bookObj) as HerancaDicaInfo | null;
+          bookObj.heranca_dica_info = dica;
+          bookObj.heranca_prioridade_compra = dica?.prioridade ?? null;
+          list.push(bookObj);
+        });
+
+        list.sort((a, b) => extractTimestampMs(b.addedAt) - extractTimestampMs(a.addedAt));
+        setBooks(list);
+        setLoading(false);
+      },
+      (err) => {
+        console.error("Erro Firestore books:", err);
+        setLoading(false);
+      }
+    );
+
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    const settingsRef = doc(db, "settings", "dropdown_lists");
+    getDoc(settingsRef)
+      .then((snap) => {
+        if (!snap.exists()) {
+          setDoc(settingsRef, {
+            autores: [],
+            tradutores: [],
+            paises: [],
+            selos: [],
+            grupos: [],
+            colecoes: [],
+            generos_literarios: [...STANDARD_LITERARY_GENRES],
+            formatos: ["Brochura", "Capa Dura", "E-book", "Box Brochura", "Box Capa Dura"],
+            generos_autor: ["Masculino", "Feminino", "Misto"],
+            motivos_leitura: [],
+            aquisicoes: ["Adquirido", "Desejo"],
+            meses: [],
+            anos: [],
+            status: ["Lido", "Lendo", "Aguardando", "Wishlist"],
+          }).catch(() => {});
+        }
+      })
+      .catch(() => {});
+
+    return onSnapshot(
+      settingsRef,
+      (snap) => {
+        const data = (snap.exists() ? snap.data() : {}) as DropdownLists;
+        const mergedGenres = [
+          ...new Set([...STANDARD_LITERARY_GENRES, ...(data.generos_literarios || [])]),
+        ].filter(Boolean);
+        setDropdownLists({
+          ...data,
+          generos_literarios: mergedGenres,
+        });
+      },
+      () => {}
+    );
+  }, []);
+
+  const saveDropdownOption = useCallback(
+    async (category: string, value: string) => {
+      const clean = value.trim();
+      if (!clean) return;
+      const current = dropdownLists[category] || [];
+      if (current.includes(clean)) return;
+      const next = [...current, clean];
+      try {
+        await updateDoc(doc(db, "settings", "dropdown_lists"), { [category]: next });
+      } catch {
+        // Ignore if not signed in
+      }
+    },
+    [dropdownLists]
+  );
+
+  const updateDropdownCategory = useCallback(async (category: string, values: string[]) => {
+    await updateDoc(doc(db, "settings", "dropdown_lists"), { [category]: values });
+  }, []);
+
+  const saveBookRecord = useCallback(
+    async (payload: Record<string, unknown>, editingId: string | null) => {
+      if (editingId) {
+        await updateDoc(doc(db, "books", editingId), payload);
+      } else {
+        await addDoc(collection(db, "books"), {
+          ...payload,
+          addedAt: serverTimestamp(),
+        });
+      }
+    },
+    []
+  );
+
+  const updateBookFields = useCallback(async (bookId: string, patch: Record<string, unknown>) => {
+    await updateDoc(doc(db, "books", bookId), patch);
+  }, []);
+
+  const mergeBookFields = useCallback(async (bookId: string, patch: Record<string, unknown>) => {
+    await setDoc(doc(db, "books", bookId), patch, { merge: true });
+  }, []);
+
+  const deleteBookRecord = useCallback(async (bookId: string) => {
+    await deleteDoc(doc(db, "books", bookId));
+  }, []);
+
+  return {
+    user,
+    books,
+    loading,
+    dropdownLists,
+    saveDropdownOption,
+    updateDropdownCategory,
+    saveBookRecord,
+    updateBookFields,
+    mergeBookFields,
+    deleteBookRecord,
+  };
+}

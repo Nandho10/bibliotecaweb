@@ -1,0 +1,200 @@
+@import "tailwindcss";
+
+:root,
+[data-theme="light"] {
+  --bg-canvas: #f6f3ec;
+  --bg-surface: #fdfcf9;
+  --bg-subtle: #efeae0;
+  --bg-elevated: #ffffff;
+  --ink-primary: #181c20;
+  --ink-secondary: #374048;
+  --ink-muted: #5a626a;
+  --ink-faint: #848c94;
+  --border-hairline: #e3ddd1;
+  --border-strong: #cfc6b6;
+  --accent-pine: #1e5b4c;
+  --accent-pine-hover: #17483c;
+  --accent-pine-soft: rgba(30, 91, 76, 0.1);
+  --accent-gold: #b48428;
+  --accent-gold-hover: #966c1d;
+  --accent-gold-soft: rgba(180, 132, 40, 0.12);
+  --accent-slate: #273a4d;
+  --accent-terracotta: #b84a39;
+  --accent-terracotta-soft: rgba(184, 74, 57, 0.1);
+  --shadow-card: 0 2px 12px rgba(24, 28, 32, 0.045), 0 1px 2px rgba(24, 28, 32, 0.03);
+  --shadow-card-hover: 0 10px 28px rgba(24, 28, 32, 0.09), 0 2px 6px rgba(24, 28, 32, 0.04);
+  --shadow-book: -3px 0 5px rgba(0, 0, 0, 0.12), 4px 8px 18px rgba(20, 24, 30, 0.18);
+  --shadow-book-hover: -4px 0 7px rgba(0, 0, 0, 0.16), 7px 14px 26px rgba(20, 24, 30, 0.24);
+}
+
+[data-theme="dark"] {
+  --bg-canvas: #111315;
+  --bg-surface: #181b1f;
+  --bg-subtle: #21252b;
+  --bg-elevated: #232830;
+  --ink-primary: #f2efe9;
+  --ink-secondary: #cfd4da;
+  --ink-muted: #9aa2ac;
+  --ink-faint: #6c747e;
+  --border-hairline: #2c323b;
+  --border-strong: #3d4551;
+  --accent-pine: #2e8b74;
+  --accent-pine-hover: #38a086;
+  --accent-pine-soft: rgba(46, 139, 116, 0.18);
+  --accent-gold: #d9aa4a;
+  --accent-gold-hover: #e5bd67;
+  --accent-gold-soft: rgba(217, 170, 74, 0.16);
+  --accent-slate: #6f94b8;
+  --accent-terracotta: #d96b59;
+  --accent-terracotta-soft: rgba(217, 107, 89, 0.16);
+  --shadow-card: 0 4px 20px rgba(0, 0, 0, 0.35);
+  --shadow-card-hover: 0 14px 32px rgba(0, 0, 0, 0.55);
+  --shadow-book: -3px 0 6px rgba(0, 0, 0, 0.45), 6px 10px 22px rgba(0, 0, 0, 0.6);
+  --shadow-book-hover: -4px 0 8px rgba(0, 0, 0, 0.55), 8px 16px 30px rgba(0, 0, 0, 0.75);
+}
+
+@layer base {
+  html {
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    transition: background-color var(--duration-fast) var(--ease-smooth-out),
+      color var(--duration-fast) var(--ease-smooth-out);
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-serif-editorial {
+    font-family: "Playfair Display", Georgia, serif;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Editorial book card hover lift (2px, no tilt) */
+.book-card-surface {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  box-shadow: var(--shadow-card);
+  transition: transform var(--duration-fast) var(--ease-smooth-out),
+    box-shadow var(--duration-fast) var(--ease-smooth-out),
+    border-color var(--duration-quick) var(--ease-smooth-out);
+}
+.book-card-surface:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card-hover);
+  border-color: var(--border-strong);
+}
+
+/* Cover gallery item */
+.book-cover-tile {
+  box-shadow: var(--shadow-book);
+  transition: transform var(--duration-fast) var(--ease-smooth-out),
+    box-shadow var(--duration-fast) var(--ease-smooth-out);
+}
+.book-cover-tile:hover {
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-book-hover);
+}
+.book-cover-tile img {
+  transition: transform var(--duration-slow) var(--ease-smooth-out);
+}
+.book-cover-tile:hover img {
+  transform: scale(1.03);
+}
+
+/* Physical spine crease on book covers */
+.book-spine-crease {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 11px;
+  background: linear-gradient(
+    90deg,
+    rgba(0, 0, 0, 0.42) 0%,
+    rgba(0, 0, 0, 0.14) 30%,
+    rgba(255, 255, 255, 0.22) 48%,
+    rgba(0, 0, 0, 0.22) 72%,
+    transparent 100%
+  );
+  pointer-events: none;
+  z-index: 3;
+}
+
+/* Folio Classics pure-CSS artistic fallback covers (warm literary tones, zero violet) */
+.folio-cover {
+  --cov-bg-1: #1e293b;
+  --cov-bg-2: #0f172a;
+  --cov-gold: #d4af37;
+  --cov-accent: #f4e6c8;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(circle at 50% 24%, rgba(255, 255, 255, 0.08) 0%, transparent 65%),
+    linear-gradient(145deg, var(--cov-bg-1) 0%, var(--cov-bg-2) 100%);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 8px 6px;
+  overflow: hidden;
+  user-select: none;
+  box-shadow: inset 0 0 18px rgba(0, 0, 0, 0.42);
+}
+.folio-cover.theme-burgundy { --cov-bg-1: #5b1825; --cov-bg-2: #2d0911; --cov-gold: #e4c17a; }
+.folio-cover.theme-forest   { --cov-bg-1: #173a2b; --cov-bg-2: #0a1b13; --cov-gold: #d8b26e; }
+.folio-cover.theme-oxford   { --cov-bg-1: #17315e; --cov-bg-2: #0a162c; --cov-gold: #e8c36c; }
+.folio-cover.theme-terracotta { --cov-bg-1: #76341c; --cov-bg-2: #3a170a; --cov-gold: #f0cc84; }
+.folio-cover.theme-espresso { --cov-bg-1: #3b261d; --cov-bg-2: #170d09; --cov-gold: #dfb76c; }
+.folio-cover.theme-slate    { --cov-bg-1: #2a3644; --cov-bg-2: #111820; --cov-gold: #e0bb70; }
+.folio-cover.theme-olive    { --cov-bg-1: #394024; --cov-bg-2: #191d0e; --cov-gold: #e2c47c; }
+
+/* Subtle interactive press */
+.btn-press {
+  transition: transform var(--duration-micro) var(--ease-smooth-out),
+    background-color var(--duration-quick) var(--ease-smooth-out),
+    border-color var(--duration-quick) var(--ease-smooth-out),
+    color var(--duration-quick) var(--ease-smooth-out);
+}
+.btn-press:active:not(:disabled) {
+  transform: scale(var(--scale-small));
+}
+
+/* Progress bar fill */
+.progress-fill {
+  transition: width var(--duration-medium) var(--ease-smooth-out);
+}
+
+/* Custom thin scrollbars */
+.thin-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.thin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.thin-scroll::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body,
+  .book-card-surface,
+  .book-cover-tile,
+  .book-cover-tile img,
+  .btn-press,
+  .progress-fill {
+    transition: none !important;
+  }
+}

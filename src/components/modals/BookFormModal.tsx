@@ -1,0 +1,1462 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Camera,
+  CheckCircle2,
+  ExternalLink,
+  Globe2,
+  RotateCcw,
+  Save,
+  Search,
+  Sparkles,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
+import { ModalShell } from "../ui/ModalShell";
+import { SlidingTabs } from "../ui/SlidingTabs";
+import { TagCombobox } from "../ui/TagCombobox";
+import { ThinkingStatus } from "../ui/ThinkingStatus";
+import { resizeAndCompressImage } from "../../lib/coverService";
+import {
+  HERANCA_ANO_CANONICAL,
+  HERANCA_PHASES_META,
+  isHerancaBook,
+  normalizeHerancaAno,
+  STANDARD_LITERARY_GENRES,
+} from "../../lib/bookUtils";
+import { COUNTRY_FLAG_MAP, normalizeCountryName } from "../../data/paises";
+import { getHerancaFase1Dica } from "../../data/herancaDicas";
+import type { AiEnrichResponse, Book, DropdownLists, HerancaDicaInfo } from "../../types/book";
+
+type FormTab = "basico" | "editoracao" | "classificacao" | "heranca" | "avaliacao";
+
+interface BookFormState {
+  isbn: string;
+  title: string;
+  authors: string;
+  tradutor: string;
+  aquisicao: string;
+  cover_url: string;
+  synopsis: string;
+  grupo: string;
+  selo: string;
+  colecao: string;
+  ano_pub: string;
+  pages: string;
+  preco: string;
+  ano_compra: string;
+  genre: string;
+  pais: string;
+  formato: string;
+  genero_autor: string;
+  status: string;
+  heranca_fase: string;
+  heranca_ano: string;
+  heranca_papel: string;
+  heranca_ordem: string;
+  heranca_motivo: string;
+  heranca_capadura: boolean;
+  heranca_costurado: boolean;
+  heranca_papelalcalino: boolean;
+  heranca_traducao: boolean;
+  heranca_prioridade_personalizada: string;
+  heranca_editoras_personalizadas: string;
+  heranca_dica_personalizada: string;
+  nota: string;
+  mes_leitura: string;
+  ano_leitura: string;
+  indicacao: string;
+  porque_li: string;
+  como_adquiri: string;
+  releitura: string;
+  melhores: string;
+}
+
+const EMPTY_FORM: BookFormState = {
+  isbn: "",
+  title: "",
+  authors: "",
+  tradutor: "",
+  aquisicao: "Adquirido",
+  cover_url: "",
+  synopsis: "",
+  grupo: "",
+  selo: "",
+  colecao: "",
+  ano_pub: "",
+  pages: "",
+  preco: "",
+  ano_compra: "",
+  genre: "",
+  pais: "",
+  formato: "Brochura",
+  genero_autor: "",
+  status: "Aguardando",
+  heranca_fase: "",
+  heranca_ano: "",
+  heranca_papel: "",
+  heranca_ordem: "",
+  heranca_motivo: "",
+  heranca_capadura: false,
+  heranca_costurado: false,
+  heranca_papelalcalino: false,
+  heranca_traducao: false,
+  heranca_prioridade_personalizada: "",
+  heranca_editoras_personalizadas: "",
+  heranca_dica_personalizada: "",
+  nota: "",
+  mes_leitura: "",
+  ano_leitura: "",
+  indicacao: "",
+  porque_li: "",
+  como_adquiri: "",
+  releitura: "",
+  melhores: "",
+};
+
+const AI_THINKING_STEPS = [
+  "Pesquisando ficha editorial brasileira na web...",
+  "Conferindo autor original, tradutor e país...",
+  "Classificando gênero literário e sinopse...",
+  "Validando editora, páginas e ano da edição...",
+];
+
+interface BookFormModalProps {
+  open: boolean;
+  editingBook: Book | null;
+  initialTab?: FormTab;
+  scannedIsbn?: string | null;
+  onClearScannedIsbn?: () => void;
+  allBooks: Book[];
+  dropdownLists: DropdownLists;
+  onClose: () => void;
+  onSave: (payload: Record<string, unknown>, editingId: string | null) => Promise<void>;
+  onDelete?: (book: Book) => void;
+  onCreateDropdownOption: (category: string, value: string) => void;
+  onOpenBarcodeScanner: () => void;
+  onNotify: (type: "success" | "error" | "info" | "warning", title: string, desc?: string) => void;
+}
+
+export function BookFormModal({
+  open,
+  editingBook,
+  initialTab = "basico",
+  scannedIsbn,
+  onClearScannedIsbn,
+  allBooks,
+  dropdownLists,
+  onClose,
+  onSave,
+  onDelete,
+  onCreateDropdownOption,
+  onOpenBarcodeScanner,
+  onNotify,
+}: BookFormModalProps) {
+  const [tab, setTab] = useState<FormTab>(initialTab);
+  const [form, setForm] = useState<BookFormState>(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
+  const [isbnLoading, setIsbnLoading] = useState(false);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiFeedback, setAiFeedback] = useState<{
+    tone: "success" | "info" | "warning" | "error";
+    text: string;
+    usedSearch?: boolean;
+    notes?: string;
+    sources?: Array<{ title: string; url: string }>;
+  } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setTab(initialTab);
+    setAiFeedback(null);
+    if (editingBook) {
+      const notaRaw = String(editingBook.nota || "").trim().toUpperCase();
+      const notaChar = ["S", "A", "B", "C", "D", "E", "1", "2", "3", "4", "5"].includes(notaRaw.charAt(0))
+        ? notaRaw.charAt(0)
+        : "";
+      const defaultDica = getHerancaFase1Dica(editingBook.title, editingBook.authors) as HerancaDicaInfo | null;
+      const activeDica = editingBook.heranca_dica_info || defaultDica;
+
+      setForm({
+        isbn: editingBook.isbn || "",
+        title: editingBook.title || "",
+        authors: editingBook.authors || "",
+        tradutor: editingBook.tradutor || "",
+        aquisicao: editingBook.aquisicao || "Adquirido",
+        cover_url: editingBook.cover_url || "",
+        synopsis: editingBook.synopsis || "",
+        grupo: editingBook.grupo || "",
+        selo: editingBook.selo || "",
+        colecao: editingBook.colecao || "",
+        ano_pub: editingBook.ano_pub || "",
+        pages: editingBook.pages || "",
+        preco:
+          editingBook.preco !== undefined && editingBook.preco !== null && editingBook.preco !== ""
+            ? String(editingBook.preco).replace("R$", "").trim()
+            : "",
+        ano_compra: editingBook.ano_compra ? String(editingBook.ano_compra) : "",
+        genre: editingBook.genre || "",
+        pais: editingBook.pais || "",
+        formato: editingBook.formato || "",
+        genero_autor: editingBook.genero_autor || "",
+        status: editingBook.status || "",
+        heranca_fase: editingBook.heranca_fase || "",
+        heranca_ano: normalizeHerancaAno(editingBook.heranca_ano),
+        heranca_papel: editingBook.heranca_papel || "",
+        heranca_ordem: editingBook.heranca_ordem ? String(editingBook.heranca_ordem) : "",
+        heranca_motivo: editingBook.heranca_motivo || "",
+        heranca_capadura: Boolean(editingBook.heranca_capadura),
+        heranca_costurado: Boolean(editingBook.heranca_costurado),
+        heranca_papelalcalino: Boolean(editingBook.heranca_papelalcalino),
+        heranca_traducao: Boolean(editingBook.heranca_traducao),
+        heranca_prioridade_personalizada:
+          editingBook.heranca_prioridade_personalizada !== "" &&
+          editingBook.heranca_prioridade_personalizada !== undefined
+            ? String(editingBook.heranca_prioridade_personalizada)
+            : activeDica?.prioridade
+              ? String(activeDica.prioridade)
+              : "",
+        heranca_editoras_personalizadas: Array.isArray(editingBook.heranca_editoras_personalizadas)
+          ? editingBook.heranca_editoras_personalizadas.join(", ")
+          : editingBook.heranca_editoras_personalizadas ||
+            (activeDica?.editoras_sugeridas || []).join(", "),
+        heranca_dica_personalizada:
+          editingBook.heranca_dica_personalizada || activeDica?.dica || "",
+        nota: notaChar,
+        mes_leitura: editingBook.mes_leitura || "",
+        ano_leitura: editingBook.ano_leitura || "",
+        indicacao: editingBook.indicacao || "",
+        porque_li: editingBook.porque_li || "",
+        como_adquiri: editingBook.como_adquiri || "",
+        releitura: editingBook.releitura || "",
+        melhores: editingBook.melhores || "",
+      });
+    } else {
+      setForm(EMPTY_FORM);
+    }
+  }, [open, editingBook, initialTab]);
+
+  // Trigger ISBN fetch if coming from barcode scanner
+  useEffect(() => {
+    if (open && scannedIsbn) {
+      setForm((prev) => ({ ...prev, isbn: scannedIsbn }));
+      onClearScannedIsbn?.();
+      void handleFetchIsbn(scannedIsbn);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, scannedIsbn]);
+
+  const setField = <K extends keyof BookFormState>(key: K, val: BookFormState[K]) => {
+    setForm((prev) => ({ ...prev, [key]: val }));
+  };
+
+  // Dynamic options + cascading Grupo -> Selo -> Coleção
+  const allowedGenres = useMemo(
+    () => [...new Set([...STANDARD_LITERARY_GENRES, ...(dropdownLists.generos_literarios || [])])],
+    [dropdownLists.generos_literarios]
+  );
+
+  const countryOptions = useMemo(
+    () =>
+      [...new Set([...Object.keys(COUNTRY_FLAG_MAP as Record<string, unknown>), ...(dropdownLists.paises || [])])].sort(
+        (a, b) => a.localeCompare(b, "pt-BR")
+      ),
+    [dropdownLists.paises]
+  );
+
+  const authorOptions = useMemo(() => {
+    const s = new Set<string>(dropdownLists.autores || []);
+    allBooks.forEach((b) =>
+      b.authors
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .forEach((x) => s.add(x))
+    );
+    return [...s];
+  }, [dropdownLists.autores, allBooks]);
+
+  const tradutorOptions = useMemo(() => {
+    const s = new Set<string>(dropdownLists.tradutores || []);
+    allBooks.forEach((b) =>
+      b.tradutor
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .forEach((x) => s.add(x))
+    );
+    return [...s];
+  }, [dropdownLists.tradutores, allBooks]);
+
+  const grupoOptions = useMemo(() => {
+    const s = new Set<string>(dropdownLists.grupos || []);
+    allBooks.forEach((b) => b.grupo && s.add(b.grupo));
+    return [...s];
+  }, [dropdownLists.grupos, allBooks]);
+
+  const seloOptions = useMemo(() => {
+    if (form.grupo) {
+      const scoped = new Set<string>();
+      allBooks.forEach((b) => {
+        if (b.grupo === form.grupo && b.selo) scoped.add(b.selo);
+      });
+      if (scoped.size > 0) return [...scoped];
+    }
+    const s = new Set<string>(dropdownLists.selos || []);
+    allBooks.forEach((b) => b.selo && s.add(b.selo));
+    return [...s];
+  }, [form.grupo, dropdownLists.selos, allBooks]);
+
+  const colecaoOptions = useMemo(() => {
+    if (form.selo) {
+      const scoped = new Set<string>();
+      allBooks.forEach((b) => {
+        if (b.selo === form.selo && b.colecao) scoped.add(b.colecao);
+      });
+      if (scoped.size > 0) return [...scoped];
+    }
+    const s = new Set<string>(dropdownLists.colecoes || []);
+    allBooks.forEach((b) => b.colecao && s.add(b.colecao));
+    return [...s];
+  }, [form.selo, dropdownLists.colecoes, allBooks]);
+
+  const defaultFase1Dica = useMemo(
+    () => (form.title ? (getHerancaFase1Dica(form.title, form.authors) as HerancaDicaInfo | null) : null),
+    [form.title, form.authors]
+  );
+
+  // Enrich with Gemini AI
+  const runAiEnrichment = async (opts: {
+    overwrite?: boolean;
+    snapshot?: BookFormState;
+    apiContext?: Record<string, unknown>;
+    allowFixGuessedPais?: boolean;
+    allowFixRawGenre?: boolean;
+    autoTriggered?: boolean;
+  } = {}) => {
+    const snap = opts.snapshot || form;
+    if (!snap.isbn.trim() && !snap.title.trim()) {
+      if (!opts.autoTriggered) {
+        setAiFeedback({
+          tone: "warning",
+          text: "Informe ao menos o ISBN ou o Título antes de consultar a IA.",
+        });
+      }
+      return;
+    }
+
+    setAiLoading(true);
+    setAiFeedback(null);
+    try {
+      const resp = await fetch("/api/ai/enrich-book", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          isbn: snap.isbn,
+          title: snap.title,
+          authors: snap.authors,
+          tradutor: snap.tradutor,
+          pais: snap.pais,
+          ano_pub: snap.ano_pub,
+          selo: snap.selo,
+          grupo: snap.grupo,
+          colecao: snap.colecao,
+          pages: snap.pages,
+          genre: snap.genre,
+          genero_autor: snap.genero_autor,
+          formato: snap.formato,
+          synopsis: snap.synopsis,
+          api_raw: opts.apiContext,
+          allowed_genres: allowedGenres,
+          overwrite: Boolean(opts.overwrite),
+        }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as AiEnrichResponse;
+      if (!resp.ok || !data.ok || !data.fields) {
+        setAiFeedback({
+          tone: data.code === "AI_NOT_CONFIGURED" || resp.status === 503 ? "warning" : "error",
+          text: data.error || "Não foi possível consultar a IA no momento.",
+        });
+        return;
+      }
+
+      const f = data.fields;
+      const filled: string[] = [];
+      const isEmpty = (v: unknown) => v === null || v === undefined || String(v).trim() === "";
+      const shouldFill = (cur: string, extra = false) => Boolean(opts.overwrite) || isEmpty(cur) || extra;
+
+      setForm((prev) => {
+        const next = { ...prev };
+        if (!isEmpty(f.title) && shouldFill(prev.title)) {
+          next.title = String(f.title);
+          filled.push("Título");
+        }
+        const tradMixed =
+          !isEmpty(f.tradutor) &&
+          !isEmpty(prev.authors) &&
+          String(f.tradutor)
+            .split(",")
+            .some((t) => t.trim() && prev.authors.toLowerCase().includes(t.trim().toLowerCase()));
+        if (!isEmpty(f.authors) && shouldFill(prev.authors, tradMixed && String(f.authors).toLowerCase() !== prev.authors.toLowerCase())) {
+          next.authors = String(f.authors);
+          filled.push("Autor(es)");
+        }
+        if (!isEmpty(f.tradutor) && shouldFill(prev.tradutor)) {
+          next.tradutor = String(f.tradutor);
+          filled.push("Tradutor(es)");
+        }
+        if (!isEmpty(f.pais) && shouldFill(prev.pais, Boolean(opts.allowFixGuessedPais))) {
+          next.pais = (normalizeCountryName(f.pais) as string) || String(f.pais);
+          filled.push("País");
+        }
+        if (!isEmpty(f.ano_pub) && shouldFill(prev.ano_pub)) {
+          next.ano_pub = String(f.ano_pub);
+          filled.push("Ano");
+        }
+        if (!isEmpty(f.selo) && shouldFill(prev.selo)) {
+          next.selo = String(f.selo);
+          filled.push("Selo");
+        }
+        if (!isEmpty(f.grupo) && shouldFill(prev.grupo)) {
+          next.grupo = String(f.grupo);
+          filled.push("Grupo");
+        }
+        if (!isEmpty(f.colecao) && shouldFill(prev.colecao)) {
+          next.colecao = String(f.colecao);
+          filled.push("Coleção");
+        }
+        if (!isEmpty(f.pages) && Number(f.pages) > 0 && shouldFill(prev.pages)) {
+          next.pages = String(Number(f.pages));
+          filled.push("Páginas");
+        }
+        if (!isEmpty(f.genre) && shouldFill(prev.genre, Boolean(opts.allowFixRawGenre))) {
+          next.genre = String(f.genre);
+          filled.push("Classificação");
+        }
+        if (!isEmpty(f.genero_autor) && shouldFill(prev.genero_autor)) {
+          next.genero_autor = String(f.genero_autor);
+          filled.push("Gênero do autor");
+        }
+        if (!isEmpty(f.formato) && shouldFill(prev.formato)) {
+          next.formato = String(f.formato);
+          filled.push("Formato");
+        }
+        if (!isEmpty(f.synopsis) && shouldFill(prev.synopsis)) {
+          next.synopsis = String(f.synopsis);
+          filled.push("Sinopse");
+        }
+        return next;
+      });
+
+      setAiFeedback({
+        tone: filled.length > 0 ? "success" : "info",
+        text:
+          filled.length > 0
+            ? `IA (${data.model || "Gemini"}) preencheu ${filled.length} campo(s): ${filled.join(", ")}.`
+            : "Todos os campos disponíveis já estavam preenchidos.",
+        usedSearch: data.used_search,
+        notes: data.notes,
+        sources: data.sources,
+      });
+    } catch (err) {
+      setAiFeedback({
+        tone: "error",
+        text: `Erro de comunicação com a IA: ${(err as Error).message}`,
+      });
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  // ISBN lookup (BrasilAPI + Google Books + OpenLibrary -> auto Gemini)
+  const handleFetchIsbn = async (overrideIsbn?: string) => {
+    const raw = overrideIsbn ?? form.isbn;
+    const cleanIsbn = raw.replace(/[^0-9X]/gi, "").trim();
+    if (cleanIsbn.length !== 10 && cleanIsbn.length !== 13) {
+      onNotify("warning", "ISBN inválido", "Informe um ISBN com 10 ou 13 dígitos.");
+      return;
+    }
+
+    setIsbnLoading(true);
+    setAiFeedback(null);
+    let allowFixGuessedPais = false;
+    let allowFixRawGenre = false;
+    let nextSnap = { ...form, isbn: cleanIsbn };
+
+    try {
+      const [resBrasil, resGoogle, resOL] = await Promise.all([
+        fetch(`https://brasilapi.com.br/api/isbn/v1/${cleanIsbn}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch(`https://www.googleapis.com/books/v1/volumes?q=isbn:${cleanIsbn}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch(`https://openlibrary.org/api/books?bibkeys=ISBN:${cleanIsbn}&jscmd=data&format=json`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      ]);
+
+      const googleInfo = resGoogle?.items?.[0]?.volumeInfo || null;
+      const olInfo = resOL?.[`ISBN:${cleanIsbn}`] || null;
+      const apiContext = {
+        brasilapi: resBrasil || null,
+        google_books: googleInfo || null,
+        open_library: olInfo || null,
+      };
+
+      if (!resBrasil && !googleInfo && !olInfo) {
+        setIsbnLoading(false);
+        await runAiEnrichment({
+          snapshot: nextSnap,
+          autoTriggered: true,
+          apiContext: { note: "ISBN não localizado nas APIs públicas." },
+        });
+        return;
+      }
+
+      const rawTitle = resBrasil?.title || googleInfo?.title || olInfo?.title;
+      if (rawTitle) {
+        const sub = resBrasil?.subtitle || googleInfo?.subtitle;
+        nextSnap.title = sub && !rawTitle.toLowerCase().includes(sub.toLowerCase()) ? `${rawTitle}: ${sub}` : rawTitle;
+      }
+
+      let authors: string[] = [];
+      let translators: string[] = [];
+      if (googleInfo?.authors?.length) {
+        authors = googleInfo.authors;
+        if (resBrasil?.authors?.length > authors.length) {
+          translators = resBrasil.authors.filter(
+            (a: string) =>
+              !authors.some(
+                (ga) => ga.toLowerCase().includes(a.toLowerCase()) || a.toLowerCase().includes(ga.toLowerCase())
+              )
+          );
+        }
+      } else if (resBrasil?.authors?.length) {
+        authors = resBrasil.authors;
+      } else if (olInfo?.authors?.length) {
+        authors = olInfo.authors.map((a: { name: string }) => a.name);
+      }
+      if (authors.length) nextSnap.authors = authors.join(", ");
+      if (translators.length) nextSnap.tradutor = translators.join(", ");
+
+      const pub = resBrasil?.publisher || googleInfo?.publisher || olInfo?.publishers?.[0]?.name;
+      if (pub) {
+        nextSnap.selo = pub;
+        if (!nextSnap.grupo) nextSnap.grupo = pub;
+      }
+
+      const pgs = resBrasil?.page_count || googleInfo?.pageCount || olInfo?.number_of_pages;
+      if (pgs) nextSnap.pages = String(pgs);
+
+      const year =
+        resBrasil?.year ||
+        String(googleInfo?.publishedDate || "").match(/\d{4}/)?.[0] ||
+        String(olInfo?.publish_date || "").match(/\d{4}/)?.[0];
+      if (year) nextSnap.ano_pub = String(year);
+
+      const genres: string[] =
+        resBrasil?.subjects || googleInfo?.categories || olInfo?.subjects?.map((s: { name: string }) => s.name) || [];
+      if (genres.length > 0) {
+        nextSnap.genre = genres[0];
+        if (!allowedGenres.some((g) => g.toLowerCase() === genres[0].toLowerCase())) {
+          allowFixRawGenre = true;
+        }
+      }
+
+      const rawFmt = String(resBrasil?.format || "").toUpperCase();
+      const rawDesc = String(resBrasil?.synopsis || googleInfo?.description || "").toLowerCase();
+      if (rawFmt === "DIGITAL" || rawDesc.includes("e-book")) nextSnap.formato = "E-book";
+      else if (rawFmt.includes("HARDCOVER") || rawDesc.includes("capa dura")) nextSnap.formato = "Capa Dura";
+      else nextSnap.formato = "Brochura";
+
+      if ((resBrasil || googleInfo?.language === "pt") && !nextSnap.pais) {
+        nextSnap.pais = "Brasil";
+        allowFixGuessedPais = true;
+      }
+
+      const syn = resBrasil?.synopsis || googleInfo?.description || "";
+      if (syn && !nextSnap.synopsis) nextSnap.synopsis = syn;
+
+      const cover =
+        googleInfo?.imageLinks?.thumbnail ||
+        googleInfo?.imageLinks?.smallThumbnail ||
+        olInfo?.cover?.large ||
+        olInfo?.cover?.medium;
+      if (cover && !nextSnap.cover_url) {
+        nextSnap.cover_url = String(cover).replace("http:", "https:");
+      }
+
+      setForm(nextSnap);
+      setIsbnLoading(false);
+
+      const needsAi =
+        !nextSnap.synopsis ||
+        !nextSnap.tradutor ||
+        !nextSnap.genre ||
+        allowFixRawGenre ||
+        !nextSnap.authors ||
+        !nextSnap.pais ||
+        allowFixGuessedPais ||
+        !nextSnap.genero_autor ||
+        !nextSnap.selo ||
+        !nextSnap.pages ||
+        !nextSnap.ano_pub;
+
+      if (needsAi) {
+        await runAiEnrichment({
+          snapshot: nextSnap,
+          autoTriggered: true,
+          apiContext,
+          allowFixGuessedPais,
+          allowFixRawGenre,
+        });
+      }
+    } catch (err) {
+      setIsbnLoading(false);
+      onNotify("error", "Erro na consulta do ISBN", (err as Error).message);
+    }
+  };
+
+  const handleCoverLocalFile = async (file: File) => {
+    try {
+      const res = await resizeAndCompressImage(file, 600, 900, 0.82);
+      setField("cover_url", res.dataUrl);
+      onNotify("success", "Capa pronta para salvar", `${file.name} (~${Math.round(res.dataUrl.length / 1024)} KB)`);
+    } catch (err) {
+      onNotify("error", "Erro ao carregar imagem", (err as Error).message);
+    }
+  };
+
+  const handleSubmit = async () => {
+    const isHerancaOrWish = Boolean(
+      form.heranca_fase ||
+        form.heranca_ano ||
+        form.heranca_papel ||
+        form.aquisicao === "Desejo" ||
+        form.aquisicao === "Wishlist" ||
+        (editingBook && isHerancaBook(editingBook as unknown as Record<string, unknown>))
+    );
+
+    if (!form.title.trim() || !form.authors.trim() || !form.aquisicao.trim()) {
+      setTab("basico");
+      onNotify("warning", "Campos obrigatórios", "Preencha Título, Autor(es) e Situação no Acervo.");
+      return;
+    }
+
+    if (!isHerancaOrWish) {
+      if (!form.isbn.trim()) {
+        setTab("basico");
+        onNotify("warning", "ISBN obrigatório", "Preencha o ISBN na aba Básico (ou marque como Desejo / Herança).");
+        return;
+      }
+      if (!form.selo.trim() || !form.pages.trim()) {
+        setTab("editoracao");
+        onNotify("warning", "Editoração incompleta", "Preencha Selo e Número de Páginas.");
+        return;
+      }
+    }
+
+    const isbnCheck = form.isbn.trim();
+    if (isbnCheck) {
+      const dup = allBooks.find((b) => b.isbn.trim() === isbnCheck && b.id !== editingBook?.id);
+      if (dup) {
+        onNotify("error", "ISBN duplicado", `Já existe um livro cadastrado com este ISBN: "${dup.title}".`);
+        return;
+      }
+    }
+
+    let precoNum: number | string = "";
+    if (form.preco.trim() !== "") {
+      const parsed = parseFloat(form.preco.replace("R$", "").replace(/\s/g, "").replace(",", "."));
+      precoNum = Number.isNaN(parsed) ? form.preco.trim() : parsed;
+    }
+
+    const prioParsed = parseInt(form.heranca_prioridade_personalizada.trim(), 10);
+    const prioVal: number | string = Number.isNaN(prioParsed) ? "" : prioParsed;
+    const normPais = (normalizeCountryName(form.pais) as string) || form.pais.trim();
+    const normHerancaAno = normalizeHerancaAno(form.heranca_ano);
+    const anoCompraParsed = parseInt(form.ano_compra.trim(), 10);
+    const anoCompraVal: number | string = form.ano_compra.trim()
+      ? Number.isNaN(anoCompraParsed)
+        ? form.ano_compra.trim()
+        : anoCompraParsed
+      : "";
+
+    const raw_data: Record<string, unknown> = {
+      "Melhores do ano?": form.melhores,
+      Tradutor: form.tradutor,
+      País: normPais,
+      "País de publicação da obra original": normPais,
+      "Ano de Publicação": form.ano_pub,
+      Selo: form.selo,
+      "Grupo editorial": form.grupo,
+      Coleção: form.colecao,
+      Formato: form.formato,
+      Status: form.status,
+      Aquisição: form.aquisicao,
+      "Preço Pago": precoNum,
+      "Ano de Compra": anoCompraVal,
+      "Gênero do autor": form.genero_autor,
+      Indicação: form.indicacao,
+      "Por que li?": form.porque_li,
+      "Como adquiri": form.como_adquiri,
+      "Mês de leitura": form.mes_leitura,
+      "Ano de Leitura": form.ano_leitura,
+      "Releitura?": form.releitura,
+      Nota: form.nota,
+      Sinopse: form.synopsis,
+      "Classificação literária": form.genre,
+      "Categoria literária": form.genre,
+      Gênero: form.genre,
+      "Fase do Plano": form.heranca_fase,
+      "Ano do Plano": normHerancaAno,
+      "Papel no Plano": form.heranca_papel,
+      "Ordem no Ano": form.heranca_ordem,
+      "Por que entrou na herança?": form.heranca_motivo,
+      "Capa Dura Herança": form.heranca_capadura,
+      "Costurado Herança": form.heranca_costurado,
+      "Papel Alcalino Herança": form.heranca_papelalcalino,
+      "Tradução Referência Herança": form.heranca_traducao,
+      "Dica de Edição & Curadoria": form.heranca_dica_personalizada.trim(),
+      "Prioridade na Fila de Compra": prioVal,
+      "Editoras Recomendadas": form.heranca_editoras_personalizadas.trim(),
+    };
+
+    const payload: Record<string, unknown> = {
+      title: form.title.trim(),
+      isbn: form.isbn.trim(),
+      pais: normPais,
+      authors: form.authors.trim(),
+      genre: form.genre.trim(),
+      publisher: form.grupo.trim() || form.selo.trim(),
+      colecao: form.colecao.trim(),
+      pages: form.pages.trim(),
+      cover_url: form.cover_url.trim(),
+      status: form.status.trim(),
+      aquisicao: form.aquisicao.trim(),
+      preco: precoNum,
+      ano_compra: anoCompraVal,
+      nota: form.nota,
+      synopsis: form.synopsis.trim(),
+      heranca_fase: form.heranca_fase,
+      heranca_ano: normHerancaAno,
+      heranca_papel: form.heranca_papel,
+      heranca_ordem: form.heranca_ordem,
+      heranca_motivo: form.heranca_motivo.trim(),
+      heranca_capadura: form.heranca_capadura,
+      heranca_costurado: form.heranca_costurado,
+      heranca_papelalcalino: form.heranca_papelalcalino,
+      heranca_traducao: form.heranca_traducao,
+      heranca_dica_personalizada: form.heranca_dica_personalizada.trim(),
+      heranca_prioridade_personalizada: prioVal,
+      heranca_editoras_personalizadas: form.heranca_editoras_personalizadas.trim(),
+      raw_data,
+    };
+
+    setSaving(true);
+    try {
+      await onSave(payload, editingBook?.id ?? null);
+      onClose();
+    } catch (err) {
+      onNotify("error", "Erro ao salvar livro", (err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const inputClass =
+    "h-9 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:border-[var(--accent-gold)] focus:outline-none";
+
+  return (
+    <ModalShell
+      open={open}
+      onClose={onClose}
+      maxWidthClass="max-w-4xl"
+      title={editingBook ? "Editar Livro" : "Novo Livro"}
+      subtitle={editingBook ? editingBook.title : "Cadastre por ISBN, código de barras ou preenchimento com IA Gemini"}
+      footer={
+        <>
+          <div>
+            {editingBook && onDelete && (
+              <button
+                type="button"
+                onClick={() => onDelete(editingBook)}
+                className="btn-press inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-terracotta)]/40 bg-[var(--accent-terracotta-soft)] px-3.5 py-2 text-xs font-bold text-[var(--accent-terracotta)] hover:bg-[var(--accent-terracotta)] hover:text-white cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Excluir
+              </button>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="btn-press rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2 text-xs font-semibold text-[var(--ink-secondary)] cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleSubmit}
+              className="btn-press inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-pine)] px-5 py-2 text-xs font-bold text-white hover:bg-[var(--accent-pine-hover)] disabled:opacity-50 cursor-pointer"
+            >
+              <Save className="h-3.5 w-3.5" />
+              {saving ? "Salvando..." : "Salvar Obra"}
+            </button>
+          </div>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        {/* Gemini AI Action Bar */}
+        <div className="rounded-xl border border-[var(--accent-gold)]/40 bg-[var(--accent-gold-soft)] p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[var(--ink-primary)]">
+              <Sparkles className="h-4 w-4 text-[var(--accent-gold)] shrink-0" />
+              {aiLoading ? (
+                <ThinkingStatus states={AI_THINKING_STEPS} className="text-xs" />
+              ) : (
+                <span>Assistente Bibliográfico IA (Gemini + Busca Web)</span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={aiLoading}
+                onClick={() => runAiEnrichment({ overwrite: false })}
+                className="btn-press inline-flex items-center gap-1.5 rounded-lg bg-[#181C20] px-3 py-1.5 text-xs font-bold text-[#F5D68B] hover:bg-[#242A30] disabled:opacity-50 cursor-pointer"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
+                Completar Faltantes (IA)
+              </button>
+              <button
+                type="button"
+                disabled={aiLoading}
+                onClick={() => runAiEnrichment({ overwrite: true })}
+                className="btn-press inline-flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent-gold)] disabled:opacity-50 cursor-pointer"
+              >
+                Reavaliar Tudo
+              </button>
+            </div>
+          </div>
+
+          {aiFeedback && (
+            <div
+              className={`mt-2.5 rounded-lg border px-3 py-2 text-xs ${
+                aiFeedback.tone === "success"
+                  ? "border-[var(--accent-pine)]/40 bg-[var(--accent-pine-soft)] text-[var(--ink-primary)]"
+                  : aiFeedback.tone === "error"
+                    ? "border-[var(--accent-terracotta)]/40 bg-[var(--accent-terracotta-soft)] text-[var(--accent-terracotta)]"
+                    : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)]"
+              }`}
+            >
+              <div className="flex flex-wrap items-center gap-1.5 font-medium">
+                <span>{aiFeedback.text}</span>
+                {aiFeedback.usedSearch !== undefined && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bg-surface)] px-2 py-0.5 text-[10px] font-bold text-[var(--ink-secondary)] border border-[var(--border-hairline)]">
+                    <Globe2 className="h-3 w-3 text-[var(--accent-pine)]" />
+                    {aiFeedback.usedSearch ? "Busca na web" : "Conhecimento IA"}
+                  </span>
+                )}
+              </div>
+              {aiFeedback.notes && (
+                <p className="mt-1 text-[11px] text-[var(--ink-muted)]">{aiFeedback.notes}</p>
+              )}
+              {aiFeedback.sources && aiFeedback.sources.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {aiFeedback.sources.slice(0, 4).map((s) => (
+                    <a
+                      key={s.url}
+                      href={s.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--accent-pine)] hover:underline"
+                    >
+                      <span className="max-w-[160px] truncate">{s.title || s.url}</span>
+                      <ExternalLink className="h-2.5 w-2.5" />
+                    </a>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* 5 Tabs (Transitions.dev 16-tabs-sliding) */}
+        <div className="overflow-x-auto pb-1">
+          <SlidingTabs<FormTab>
+            ariaLabel="Abas do formulário de livro"
+            size="sm"
+            value={tab}
+            onChange={setTab}
+            items={[
+              { value: "basico", label: "Básico" },
+              { value: "editoracao", label: "Editoração" },
+              { value: "classificacao", label: "Classificação" },
+              { value: "heranca", label: "Herança 35 Anos" },
+              { value: "avaliacao", label: "Avaliação & Leitura" },
+            ]}
+          />
+        </div>
+
+        {/* Tab 1: Básico */}
+        {tab === "basico" && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                ISBN-10 / ISBN-13
+              </label>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={form.isbn}
+                  onChange={(e) => setField("isbn", e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void handleFetchIsbn();
+                    }
+                  }}
+                  placeholder="9788535914849"
+                  className={inputClass}
+                />
+                <button
+                  type="button"
+                  disabled={isbnLoading}
+                  onClick={() => void handleFetchIsbn()}
+                  title="Buscar metadados pelo ISBN"
+                  className="btn-press inline-flex h-9 shrink-0 items-center gap-1 rounded-xl bg-[var(--accent-pine)] px-3 text-xs font-bold text-white hover:bg-[var(--accent-pine-hover)] disabled:opacity-50 cursor-pointer"
+                >
+                  <Search className="h-3.5 w-3.5" />
+                  <span>{isbnLoading ? "..." : "Buscar"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenBarcodeScanner}
+                  title="Escanear código de barras pela câmera"
+                  className="btn-press inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-primary)] hover:border-[var(--accent-gold)] cursor-pointer"
+                >
+                  <Camera className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <TagCombobox
+              label="Situação no Acervo"
+              required
+              value={form.aquisicao}
+              onChange={(v) => setField("aquisicao", v)}
+              options={dropdownLists.aquisicoes?.length ? dropdownLists.aquisicoes : ["Adquirido", "Desejo"]}
+              onCreateOption={(v) => onCreateDropdownOption("aquisicoes", v)}
+            />
+
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                Título da Obra *
+              </label>
+              <input
+                type="text"
+                value={form.title}
+                onChange={(e) => setField("title", e.target.value)}
+                placeholder="Ex: Grande Sertão: Veredas"
+                className={inputClass}
+              />
+            </div>
+
+            <TagCombobox
+              label="Autor(es)"
+              required
+              multiple
+              value={form.authors}
+              onChange={(v) => setField("authors", v)}
+              options={authorOptions}
+              onCreateOption={(v) => onCreateDropdownOption("autores", v)}
+            />
+
+            <TagCombobox
+              label="Tradutor(es)"
+              multiple
+              value={form.tradutor}
+              onChange={(v) => setField("tradutor", v)}
+              options={tradutorOptions}
+              onCreateOption={(v) => onCreateDropdownOption("tradutores", v)}
+            />
+
+            {/* Cover URL + Upload */}
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                Capa (URL ou envio do computador)
+              </label>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={form.cover_url}
+                  onChange={(e) => setField("cover_url", e.target.value)}
+                  placeholder="https://... ou clique em Do PC"
+                  className={inputClass}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="btn-press inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent-gold)] cursor-pointer"
+                >
+                  <Upload className="h-3.5 w-3.5" />
+                  Do PC
+                </button>
+                {form.cover_url && (
+                  <button
+                    type="button"
+                    onClick={() => setField("cover_url", "")}
+                    title="Remover capa"
+                    className="btn-press inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[var(--border-hairline)] text-[var(--accent-terracotta)] cursor-pointer"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                )}
+              </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleCoverLocalFile(f);
+                  e.target.value = "";
+                }}
+              />
+              {form.cover_url && (
+                <div className="mt-2 flex items-center gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-2">
+                  <img
+                    src={form.cover_url}
+                    alt="Prévia da capa"
+                    className="h-16 w-11 rounded object-cover shadow-sm"
+                  />
+                  <div className="text-xs text-[var(--ink-muted)]">
+                    <div className="inline-flex items-center gap-1 font-semibold text-[var(--accent-pine)]">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      Capa carregada e pronta para salvar
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                Sinopse
+              </label>
+              <textarea
+                rows={4}
+                value={form.synopsis}
+                onChange={(e) => setField("synopsis", e.target.value)}
+                placeholder="Resumo editorial da obra..."
+                className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 text-sm text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:border-[var(--accent-gold)] focus:outline-none"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Tab 2: Editoração */}
+        {tab === "editoracao" && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <TagCombobox
+              label="Grupo Editorial"
+              value={form.grupo}
+              onChange={(v) => setField("grupo", v)}
+              options={grupoOptions}
+              onCreateOption={(v) => onCreateDropdownOption("grupos", v)}
+            />
+            <TagCombobox
+              label="Selo / Editora"
+              required
+              value={form.selo}
+              onChange={(v) => setField("selo", v)}
+              options={seloOptions}
+              onCreateOption={(v) => onCreateDropdownOption("selos", v)}
+            />
+            <TagCombobox
+              label="Coleção"
+              value={form.colecao}
+              onChange={(v) => setField("colecao", v)}
+              options={colecaoOptions}
+              onCreateOption={(v) => onCreateDropdownOption("colecoes", v)}
+            />
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                Ano de Publicação
+              </label>
+              <input
+                type="text"
+                value={form.ano_pub}
+                onChange={(e) => setField("ano_pub", e.target.value)}
+                placeholder="Ex: 2023"
+                className={inputClass}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                Número de Páginas *
+              </label>
+              <input
+                type="number"
+                min={1}
+                value={form.pages}
+                onChange={(e) => setField("pages", e.target.value)}
+                placeholder="Ex: 352"
+                className={inputClass}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                  Preço Pago (R$)
+                </label>
+                <input
+                  type="text"
+                  value={form.preco}
+                  onChange={(e) => setField("preco", e.target.value)}
+                  placeholder="Ex: 79,90"
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                  Ano de Compra
+                </label>
+                <input
+                  type="number"
+                  value={form.ano_compra}
+                  onChange={(e) => setField("ano_compra", e.target.value)}
+                  placeholder="2026"
+                  className={inputClass}
+                />
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Tab 3: Classificação */}
+        {tab === "classificacao" && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <TagCombobox
+              label="Classificação Literária"
+              value={form.genre}
+              onChange={(v) => setField("genre", v)}
+              options={allowedGenres}
+              onCreateOption={(v) => onCreateDropdownOption("generos_literarios", v)}
+            />
+            <TagCombobox
+              label="País de Origem da Obra"
+              value={form.pais}
+              onChange={(v) => setField("pais", v)}
+              options={countryOptions}
+              onCreateOption={(v) => onCreateDropdownOption("paises", v)}
+            />
+            <TagCombobox
+              label="Formato"
+              required
+              value={form.formato}
+              onChange={(v) => setField("formato", v)}
+              options={
+                dropdownLists.formatos?.length
+                  ? dropdownLists.formatos
+                  : ["Brochura", "Capa Dura", "E-book", "Box Brochura", "Box Capa Dura"]
+              }
+              onCreateOption={(v) => onCreateDropdownOption("formatos", v)}
+            />
+            <TagCombobox
+              label="Gênero do Autor"
+              value={form.genero_autor}
+              onChange={(v) => setField("genero_autor", v)}
+              options={
+                dropdownLists.generos_autor?.length
+                  ? dropdownLists.generos_autor
+                  : ["Masculino", "Feminino", "Misto"]
+              }
+              onCreateOption={(v) => onCreateDropdownOption("generos_autor", v)}
+            />
+            <TagCombobox
+              label="Status de Leitura"
+              value={form.status}
+              onChange={(v) => setField("status", v)}
+              options={
+                dropdownLists.status?.length
+                  ? dropdownLists.status
+                  : ["Aguardando", "Lendo", "Lido", "Wishlist"]
+              }
+              onCreateOption={(v) => onCreateDropdownOption("status", v)}
+            />
+          </div>
+        )}
+
+        {/* Tab 4: Herança 35 Anos */}
+        {tab === "heranca" && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                  Fase do Plano
+                </label>
+                <select
+                  value={form.heranca_fase}
+                  onChange={(e) => setField("heranca_fase", e.target.value)}
+                  className={inputClass}
+                >
+                  <option value="">Não faz parte do plano</option>
+                  {HERANCA_PHASES_META.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                  Ano do Plano (1 a 35)
+                </label>
+                <select
+                  value={form.heranca_ano}
+                  onChange={(e) => setField("heranca_ano", e.target.value)}
+                  className={inputClass}
+                >
+                  <option value="">Selecione...</option>
+                  {Object.values(HERANCA_ANO_CANONICAL).map((ano) => (
+                    <option key={ano} value={ano}>
+                      {ano}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                  Papel na Herança
+                </label>
+                <select
+                  value={form.heranca_papel}
+                  onChange={(e) => setField("heranca_papel", e.target.value)}
+                  className={inputClass}
+                >
+                  <option value="">Selecione...</option>
+                  <option value="Pilar">Pilar</option>
+                  <option value="Prazer">Prazer</option>
+                  <option value="Livro de Luxo">Livro de Luxo</option>
+                  <option value="Aposta Recente">Aposta Recente</option>
+                  <option value="Vaga Livre">Vaga Livre</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                  Ordem no Ano (1–24)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={24}
+                  value={form.heranca_ordem}
+                  onChange={(e) => setField("heranca_ordem", e.target.value)}
+                  placeholder="Ex: 1"
+                  className={inputClass}
+                />
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                Livro-Tombo — Por que esta obra entrou na herança da família?
+              </label>
+              <textarea
+                rows={2}
+                value={form.heranca_motivo}
+                onChange={(e) => setField("heranca_motivo", e.target.value)}
+                placeholder="Dedicatória ou motivo afetivo/literário para as próximas gerações..."
+                className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 text-sm text-[var(--ink-primary)] focus:border-[var(--accent-gold)] focus:outline-none"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {[
+                { key: "heranca_capadura" as const, label: "Capa Dura" },
+                { key: "heranca_costurado" as const, label: "Miolo Costurado" },
+                { key: "heranca_papelalcalino" as const, label: "Papel Alcalino" },
+                { key: "heranca_traducao" as const, label: "Tradução Referência" },
+              ].map((item) => (
+                <label
+                  key={item.key}
+                  className="flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-semibold text-[var(--ink-secondary)] cursor-pointer"
+                >
+                  <input
+                    type="checkbox"
+                    checked={form[item.key]}
+                    onChange={(e) => setField(item.key, e.target.checked)}
+                    className="h-3.5 w-3.5 accent-[var(--accent-pine)]"
+                  />
+                  <span>{item.label}</span>
+                </label>
+              ))}
+            </div>
+
+            {/* Editorial Tip & Priority Customization */}
+            <div className="rounded-xl border border-[var(--accent-gold)]/40 bg-[var(--accent-gold-soft)] p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-[var(--accent-gold)]">
+                  Curadoria &amp; Prioridade de Compra
+                </span>
+                {defaultFase1Dica && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setField("heranca_prioridade_personalizada", String(defaultFase1Dica.prioridade || ""));
+                      setField(
+                        "heranca_editoras_personalizadas",
+                        (defaultFase1Dica.editoras_sugeridas || []).join(", ")
+                      );
+                      setField("heranca_dica_personalizada", defaultFase1Dica.dica || "");
+                    }}
+                    className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--ink-primary)] hover:underline cursor-pointer"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Restaurar padrão Fase I (#{defaultFase1Dica.prioridade})
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="mb-1 block text-[11px] font-semibold text-[var(--ink-secondary)]">
+                    Prioridade (#)
+                  </label>
+                  <input
+                    type="number"
+                    value={form.heranca_prioridade_personalizada}
+                    onChange={(e) => setField("heranca_prioridade_personalizada", e.target.value)}
+                    placeholder="Ex: 14"
+                    className={inputClass}
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="mb-1 block text-[11px] font-semibold text-[var(--ink-secondary)]">
+                    Editoras Recomendadas
+                  </label>
+                  <input
+                    type="text"
+                    value={form.heranca_editoras_personalizadas}
+                    onChange={(e) => setField("heranca_editoras_personalizadas", e.target.value)}
+                    placeholder="Ex: Editora 34, Companhia das Letras"
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+              <textarea
+                rows={2}
+                value={form.heranca_dica_personalizada}
+                onChange={(e) => setField("heranca_dica_personalizada", e.target.value)}
+                placeholder="Orientações de tradução, acabamento ou edição especial..."
+                className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5 text-xs text-[var(--ink-primary)] focus:border-[var(--accent-gold)] focus:outline-none"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Tab 5: Avaliação & Leitura */}
+        {tab === "avaliacao" && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                Avaliação / Tier
+              </label>
+              <select
+                value={form.nota}
+                onChange={(e) => setField("nota", e.target.value)}
+                className={inputClass}
+              >
+                <option value="">Sem nota</option>
+                <option value="S">S — Livros da Vida (★★★★★)</option>
+                <option value="A">A — Essenciais (★★★★)</option>
+                <option value="B">B — Boas Leituras (★★★)</option>
+                <option value="C">C — Passatempo (★★)</option>
+                <option value="D">D — Fracos (★)</option>
+                <option value="E">E — Esquecíveis</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <TagCombobox
+                label="Mês de Leitura"
+                value={form.mes_leitura}
+                onChange={(v) => setField("mes_leitura", v)}
+                options={
+                  dropdownLists.meses?.length
+                    ? dropdownLists.meses
+                    : [
+                        "Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho",
+                        "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro",
+                      ]
+                }
+                onCreateOption={(v) => onCreateDropdownOption("meses", v)}
+              />
+              <TagCombobox
+                label="Ano de Leitura"
+                value={form.ano_leitura}
+                onChange={(v) => setField("ano_leitura", v)}
+                options={dropdownLists.anos || ["2026", "2025", "2024", "2023"]}
+                onCreateOption={(v) => onCreateDropdownOption("anos", v)}
+              />
+            </div>
+            <TagCombobox
+              label="Por que li?"
+              value={form.porque_li}
+              onChange={(v) => setField("porque_li", v)}
+              options={dropdownLists.motivos_leitura || []}
+              onCreateOption={(v) => onCreateDropdownOption("motivos_leitura", v)}
+            />
+            <TagCombobox
+              label="Como adquiri"
+              value={form.como_adquiri}
+              onChange={(v) => setField("como_adquiri", v)}
+              options={dropdownLists.como_adquiri || ["Compra própria", "Presente", "Clube de Leitura", "Sebo"]}
+              onCreateOption={(v) => onCreateDropdownOption("como_adquiri", v)}
+            />
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                Indicação
+              </label>
+              <input
+                type="text"
+                value={form.indicacao}
+                onChange={(e) => setField("indicacao", e.target.value)}
+                placeholder="Quem indicou esta obra?"
+                className={inputClass}
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                  Releitura?
+                </label>
+                <select
+                  value={form.releitura}
+                  onChange={(e) => setField("releitura", e.target.value)}
+                  className={inputClass}
+                >
+                  <option value="">Não informado</option>
+                  <option value="Sim">Sim</option>
+                  <option value="Não">Não</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                  Melhores do Ano?
+                </label>
+                <select
+                  value={form.melhores}
+                  onChange={(e) => setField("melhores", e.target.value)}
+                  className={inputClass}
+                >
+                  <option value="">Não</option>
+                  <option value="Sim">Sim</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </ModalShell>
+  );
+}

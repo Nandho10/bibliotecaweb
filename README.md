@@ -76,7 +76,23 @@ service cloud.firestore {
 ---
 
 ## 💻 Como Rodar Localmente
-1. Ative o ambiente virtual:
+
+### Frontend (React + TypeScript + Vite + Tailwind CSS v4)
+1. Instale as dependências Node:
+   ```powershell
+   npm install
+   ```
+2. Para desenvolvimento com recarga instantânea (com proxy automático para `/api` e `/static` no Flask):
+   ```powershell
+   npm run dev
+   ```
+3. Para gerar o build de produção em `dist/` (servido automaticamente pelo `app.py` e pela Vercel):
+   ```powershell
+   npm run build
+   ```
+
+### Backend (Flask + IA Gemini)
+1. Ative o ambiente virtual (ou instale `requirements.txt`):
    ```powershell
    .\venv\Scripts\activate
    ```
@@ -84,4 +100,4 @@ service cloud.firestore {
    ```powershell
    python app.py
    ```
-3. Acesse `http://127.0.0.1:5000` no seu navegador.
+3. Acesse `http://127.0.0.1:5000` (ou `http://localhost:5173` em modo dev).

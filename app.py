@@ -9,12 +9,26 @@ except ImportError:
 
 from ai_service import enrich_book_metadata, get_gemini_model, is_ai_configured
 
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+DIST_DIR = os.path.join(BASE_DIR, 'dist')
+
 app = Flask(__name__)
 
 
 @app.route('/')
 def index():
+    dist_index = os.path.join(DIST_DIR, 'index.html')
+    if os.path.exists(dist_index):
+        return send_from_directory(DIST_DIR, 'index.html')
     return render_template('index.html')
+
+
+@app.route('/assets/<path:filename>')
+def dist_assets(filename):
+    assets_dir = os.path.join(DIST_DIR, 'assets')
+    if os.path.exists(os.path.join(assets_dir, filename)):
+        return send_from_directory(assets_dir, filename)
+    return ('Not found', 404)
 
 
 @app.route('/manifest.json')
