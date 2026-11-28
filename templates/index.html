@@ -1039,12 +1039,21 @@
             <button class="btn btn-success shadow-sm d-flex align-items-center gap-2 flex-grow-1 flex-md-grow-0 justify-content-center" onclick="openModal()">
                 <i class="bi bi-plus-lg"></i> <span>Novo Livro</span>
             </button>
+            <button class="btn shadow-sm d-flex align-items-center gap-1 justify-content-center fw-semibold" onclick="openAiBatchModal()" style="background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); color: #fff; border: none;" title="Preencher dados faltantes em lote nos livros já cadastrados usando IA (Gemini)">
+                <i class="bi bi-stars"></i> <span class="d-none d-sm-inline">IA em Lote</span>
+            </button>
             
             <div class="dropdown">
                 <button class="btn btn-outline-secondary dropdown-toggle d-flex align-items-center gap-1 shadow-sm" type="button" data-bs-toggle="dropdown" aria-expanded="false">
                     <i class="bi bi-three-dots-vertical"></i> <span>Ações</span>
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+                    <li>
+                        <a class="dropdown-item fw-semibold" href="javascript:void(0)" onclick="openAiBatchModal()" style="color: #4f46e5;">
+                            <i class="bi bi-stars me-2" style="color: #7c3aed;"></i> Enriquecer Acervo em Lote (IA)
+                        </a>
+                    </li>
+                    <li><hr class="dropdown-divider"></li>
                     <li>
                         <a class="dropdown-item" href="javascript:void(0)" onclick="openListsModal()">
                             <i class="bi bi-gear me-2 text-secondary"></i> Gerenciar Listas
@@ -1774,6 +1783,146 @@
               </div>
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Modal Enriquecimento em Lote com IA (Gemini) -->
+<div class="modal fade" id="aiBatchModal" tabindex="-1" aria-labelledby="aiBatchModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content shadow-lg border-0 rounded-4 overflow-hidden">
+      <div class="modal-header border-bottom px-4 py-3" style="background: linear-gradient(135deg, rgba(79, 70, 229, 0.08) 0%, rgba(197, 155, 39, 0.10) 100%);">
+        <div>
+          <h5 class="modal-title fw-bold d-flex align-items-center gap-2" id="aiBatchModalLabel">
+            <span class="badge rounded-pill" style="background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); color: #fff;"><i class="bi bi-stars"></i> Gemini IA</span>
+            <span>Enriquecer Acervo em Lote</span>
+          </h5>
+          <div class="text-muted small">Preenche automaticamente campos faltantes nos livros já salvos no banco de dados</div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+      </div>
+
+      <div class="modal-body px-4 py-3">
+        <!-- Diagnóstico rápido do acervo -->
+        <div id="aiBatchDiagnosisRow" class="d-flex flex-wrap gap-2 mb-3"></div>
+
+        <div class="row g-3 mb-3">
+          <div class="col-md-7">
+            <label class="form-label fw-semibold small" for="aiBatchScopeSelect">Quais livros processar?</label>
+            <select class="form-select form-select-sm" id="aiBatchScopeSelect" onchange="updateAiBatchPreview()">
+              <option value="missing_any">Todos com algum campo selecionado em falta</option>
+              <option value="missing_synopsis">Somente livros sem Sinopse</option>
+              <option value="missing_genre">Somente livros sem Classificação literária</option>
+              <option value="missing_tradutor">Somente livros estrangeiros sem Tradutor(e)</option>
+              <option value="missing_pais_autor">Somente livros sem País ou Gênero do autor</option>
+              <option value="filtered_missing">Somente os livros filtrados na tela atual (com dados em falta)</option>
+            </select>
+          </div>
+          <div class="col-md-5">
+            <label class="form-label fw-semibold small" for="aiBatchLimitSelect">Quantidade por execução</label>
+            <select class="form-select form-select-sm" id="aiBatchLimitSelect" onchange="updateAiBatchPreview()">
+              <option value="10">10 livros (teste rápido)</option>
+              <option value="25" selected>25 livros (recomendado)</option>
+              <option value="50">50 livros</option>
+              <option value="100">100 livros</option>
+              <option value="all">Todos os selecionados</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Seleção de campos a completar -->
+        <div class="p-3 rounded-3 border bg-light mb-3">
+          <div class="fw-semibold small mb-2 text-dark"><i class="bi bi-ui-checks me-1 text-primary"></i>Campos vazios que a IA pode preencher:</div>
+          <div class="row g-2 small">
+            <div class="col-6 col-md-4">
+              <div class="form-check">
+                <input class="form-check-input ai-batch-field" type="checkbox" id="aiField_synopsis" value="synopsis" checked onchange="updateAiBatchPreview()">
+                <label class="form-check-label" for="aiField_synopsis">Sinopse</label>
+              </div>
+            </div>
+            <div class="col-6 col-md-4">
+              <div class="form-check">
+                <input class="form-check-input ai-batch-field" type="checkbox" id="aiField_genre" value="genre" checked onchange="updateAiBatchPreview()">
+                <label class="form-check-label" for="aiField_genre">Classificação literária</label>
+              </div>
+            </div>
+            <div class="col-6 col-md-4">
+              <div class="form-check">
+                <input class="form-check-input ai-batch-field" type="checkbox" id="aiField_tradutor" value="tradutor" checked onchange="updateAiBatchPreview()">
+                <label class="form-check-label" for="aiField_tradutor">Tradutor(e)</label>
+              </div>
+            </div>
+            <div class="col-6 col-md-4">
+              <div class="form-check">
+                <input class="form-check-input ai-batch-field" type="checkbox" id="aiField_authors" value="authors" checked onchange="updateAiBatchPreview()">
+                <label class="form-check-label" for="aiField_authors">Autor(e)</label>
+              </div>
+            </div>
+            <div class="col-6 col-md-4">
+              <div class="form-check">
+                <input class="form-check-input ai-batch-field" type="checkbox" id="aiField_pais" value="pais" checked onchange="updateAiBatchPreview()">
+                <label class="form-check-label" for="aiField_pais">País de origem</label>
+              </div>
+            </div>
+            <div class="col-6 col-md-4">
+              <div class="form-check">
+                <input class="form-check-input ai-batch-field" type="checkbox" id="aiField_genero_autor" value="genero_autor" checked onchange="updateAiBatchPreview()">
+                <label class="form-check-label" for="aiField_genero_autor">Gênero do autor</label>
+              </div>
+            </div>
+            <div class="col-6 col-md-6">
+              <div class="form-check">
+                <input class="form-check-input ai-batch-field" type="checkbox" id="aiField_editora" value="editora" checked onchange="updateAiBatchPreview()">
+                <label class="form-check-label" for="aiField_editora">Editora / Selo / Grupo / Coleção</label>
+              </div>
+            </div>
+            <div class="col-6 col-md-6">
+              <div class="form-check">
+                <input class="form-check-input ai-batch-field" type="checkbox" id="aiField_pub" value="pub" checked onchange="updateAiBatchPreview()">
+                <label class="form-check-label" for="aiField_pub">Ano de Publicação e Páginas</label>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Prévia da fila -->
+        <div class="alert alert-light border py-2 px-3 small mb-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <div>
+            <i class="bi bi-shield-check text-success me-1"></i>
+            <strong>Modo seguro:</strong> preenche apenas campos vazios (nunca sobrescreve o que já existe) e salva livro por livro no Firestore.
+          </div>
+          <span class="badge bg-primary rounded-pill" id="aiBatchQueueBadge">0 na fila</span>
+        </div>
+
+        <!-- Área de Progresso e Log ao vivo -->
+        <div id="aiBatchProgressArea" class="d-none">
+          <div class="d-flex justify-content-between align-items-center small fw-semibold mb-1">
+            <span id="aiBatchStatusText">Preparando...</span>
+            <span id="aiBatchPercentText">0%</span>
+          </div>
+          <div class="progress mb-2" style="height: 10px;">
+            <div class="progress-bar progress-bar-striped progress-bar-animated" id="aiBatchProgressBar" role="progressbar" style="width: 0%; background: linear-gradient(90deg, #4f46e5, #7c3aed);"></div>
+          </div>
+          <div class="d-flex gap-3 small mb-2 flex-wrap" id="aiBatchCounters">
+            <span class="text-success fw-semibold"><i class="bi bi-check-circle-fill me-1"></i>Atualizados: <span id="aiBatchCntUpdated">0</span></span>
+            <span class="text-secondary"><i class="bi bi-dash-circle me-1"></i>Sem novos dados: <span id="aiBatchCntSkipped">0</span></span>
+            <span class="text-danger"><i class="bi bi-x-circle-fill me-1"></i>Erros: <span id="aiBatchCntErrors">0</span></span>
+          </div>
+          <div id="aiBatchLogContainer" class="border rounded-3 p-2 bg-body-tertiary small" style="max-height: 210px; overflow-y: auto; font-size: 0.78rem;"></div>
+        </div>
+      </div>
+
+      <div class="modal-footer px-4 py-3 bg-body-tertiary border-top d-flex justify-content-between align-items-center">
+        <button type="button" class="btn btn-outline-secondary" id="btnCloseAiBatch" data-bs-dismiss="modal">Fechar</button>
+        <div class="d-flex gap-2">
+          <button type="button" class="btn btn-outline-danger d-none" id="btnStopAiBatch" onclick="stopAiBatchEnrichment()">
+            <i class="bi bi-stop-circle me-1"></i>Parar após livro atual
+          </button>
+          <button type="button" class="btn fw-semibold shadow-sm" id="btnStartAiBatch" onclick="startAiBatchEnrichment()" style="background: linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%); color: #fff; border: none;">
+            <i class="bi bi-stars me-1"></i>Iniciar Enriquecimento
+          </button>
         </div>
       </div>
     </div>
@@ -5691,6 +5840,319 @@
                 allowFixRawGenre
             });
         }
+    }
+
+    // =========================================================================
+    // ENRIQUECIMENTO EM LOTE DO ACERVO EXISTENTE COM IA (GEMINI)
+    // =========================================================================
+    let aiBatchModalInstance = null;
+    let aiBatchRunning = false;
+    let aiBatchStopRequested = false;
+
+    const LUSOPHONE_COUNTRIES = new Set([
+        'brasil', 'portugal', 'angola', 'moçambique', 'mocambique',
+        'cabo verde', 'guiné-bissau', 'guine-bissau', 'são tomé e príncipe', 'sao tome e principe', 'timor-leste'
+    ]);
+
+    function isBookFieldEmpty(v) {
+        return v === null || v === undefined || String(v).trim() === '';
+    }
+
+    function isForeignBook(book) {
+        const pais = String(book.pais || '').trim().toLowerCase();
+        if (!pais) return true;
+        return !LUSOPHONE_COUNTRIES.has(pais);
+    }
+
+    function getAiBatchSelectedFields() {
+        const set = new Set();
+        $('.ai-batch-field:checked').each(function() {
+            set.add($(this).val());
+        });
+        return set;
+    }
+
+    function bookNeedsAiFields(book, selectedFields) {
+        if (!book || (!book.title && !book.isbn)) return false;
+        if (selectedFields.has('synopsis') && isBookFieldEmpty(book.synopsis)) return true;
+        if (selectedFields.has('genre') && isBookFieldEmpty(book.genre)) return true;
+        if (selectedFields.has('tradutor') && isBookFieldEmpty(book.tradutor) && isForeignBook(book)) return true;
+        if (selectedFields.has('authors') && isBookFieldEmpty(book.authors)) return true;
+        if (selectedFields.has('pais') && isBookFieldEmpty(book.pais)) return true;
+        if (selectedFields.has('genero_autor') && isBookFieldEmpty(book.genero_autor)) return true;
+        if (selectedFields.has('editora') && (isBookFieldEmpty(book.selo) || isBookFieldEmpty(book.grupo))) return true;
+        if (selectedFields.has('pub') && (isBookFieldEmpty(book.ano_pub) || isBookFieldEmpty(book.pages))) return true;
+        return false;
+    }
+
+    function getAiBatchCandidates() {
+        const scope = $('#aiBatchScopeSelect').val() || 'missing_any';
+        const selectedFields = getAiBatchSelectedFields();
+        const baseList = (scope === 'filtered_missing') ? (filteredBooksData || []) : (allBooksData || []);
+
+        const matched = baseList.filter(b => {
+            if (!b || (!b.title && !b.isbn)) return false;
+            if (scope === 'missing_synopsis') return isBookFieldEmpty(b.synopsis);
+            if (scope === 'missing_genre') return isBookFieldEmpty(b.genre);
+            if (scope === 'missing_tradutor') return isBookFieldEmpty(b.tradutor) && isForeignBook(b);
+            if (scope === 'missing_pais_autor') return isBookFieldEmpty(b.pais) || isBookFieldEmpty(b.genero_autor);
+            return bookNeedsAiFields(b, selectedFields);
+        });
+
+        const limitVal = $('#aiBatchLimitSelect').val() || '25';
+        const queue = (limitVal === 'all') ? matched : matched.slice(0, parseInt(limitVal, 10) || 25);
+        return { totalMatched: matched.length, queue };
+    }
+
+    function updateAiBatchPreview() {
+        const books = allBooksData || [];
+        const noSynopsis = books.filter(b => isBookFieldEmpty(b.synopsis)).length;
+        const noGenre = books.filter(b => isBookFieldEmpty(b.genre)).length;
+        const noTradutor = books.filter(b => isBookFieldEmpty(b.tradutor) && isForeignBook(b)).length;
+        const noPais = books.filter(b => isBookFieldEmpty(b.pais)).length;
+        const noGenAutor = books.filter(b => isBookFieldEmpty(b.genero_autor)).length;
+
+        $('#aiBatchDiagnosisRow').html(`
+            <span class="badge bg-light text-dark border"><i class="bi bi-card-text text-primary me-1"></i>${noSynopsis} sem sinopse</span>
+            <span class="badge bg-light text-dark border"><i class="bi bi-tags text-warning me-1"></i>${noGenre} sem classificação</span>
+            <span class="badge bg-light text-dark border"><i class="bi bi-translate text-info me-1"></i>${noTradutor} estrangeiros sem tradutor</span>
+            <span class="badge bg-light text-dark border"><i class="bi bi-globe text-success me-1"></i>${noPais} sem país</span>
+            <span class="badge bg-light text-dark border"><i class="bi bi-person-badge text-secondary me-1"></i>${noGenAutor} sem gênero do autor</span>
+        `);
+
+        const { totalMatched, queue } = getAiBatchCandidates();
+        const label = (queue.length < totalMatched)
+            ? `${queue.length} neste lote (de ${totalMatched} pendentes)`
+            : `${queue.length} livro(s) na fila`;
+        $('#aiBatchQueueBadge').text(label);
+        if (!aiBatchRunning) {
+            $('#btnStartAiBatch').prop('disabled', queue.length === 0 || getAiBatchSelectedFields().size === 0);
+        }
+    }
+
+    function openAiBatchModal() {
+        if (!aiBatchModalInstance) {
+            aiBatchModalInstance = new bootstrap.Modal(document.getElementById('aiBatchModal'));
+        }
+        updateAiBatchPreview();
+        if (!aiBatchRunning) {
+            $('#aiBatchProgressArea').addClass('d-none');
+            $('#aiBatchLogContainer').empty();
+            $('#btnStopAiBatch').addClass('d-none');
+            $('#btnStartAiBatch').removeClass('d-none');
+        }
+        aiBatchModalInstance.show();
+    }
+
+    function stopAiBatchEnrichment() {
+        aiBatchStopRequested = true;
+        $('#btnStopAiBatch').prop('disabled', true).html('<span class="spinner-border spinner-border-sm me-1"></span>Parando...');
+    }
+
+    function appendAiBatchLog(html) {
+        const $log = $('#aiBatchLogContainer');
+        $log.prepend(`<div class="py-1 border-bottom">${html}</div>`);
+    }
+
+    async function startAiBatchEnrichment() {
+        if (aiBatchRunning) return;
+
+        if (!currentUser) {
+            alert('Atenção: Conecte-se primeiro com sua conta Google de administrador para que as atualizações em lote sejam salvas no Firestore.');
+            return;
+        }
+
+        const selectedFields = getAiBatchSelectedFields();
+        if (selectedFields.size === 0) {
+            alert('Selecione ao menos um campo para a IA preencher.');
+            return;
+        }
+
+        const { queue } = getAiBatchCandidates();
+        if (queue.length === 0) {
+            alert('Nenhum livro pendente encontrado para os filtros selecionados.');
+            return;
+        }
+
+        aiBatchRunning = true;
+        aiBatchStopRequested = false;
+
+        $('#aiBatchScopeSelect, #aiBatchLimitSelect, .ai-batch-field').prop('disabled', true);
+        $('#btnStartAiBatch').addClass('d-none');
+        $('#btnCloseAiBatch').prop('disabled', true);
+        $('#btnStopAiBatch').removeClass('d-none').prop('disabled', false).html('<i class="bi bi-stop-circle me-1"></i>Parar após livro atual');
+        $('#aiBatchProgressArea').removeClass('d-none');
+        $('#aiBatchLogContainer').empty();
+
+        const $bar = $('#aiBatchProgressBar');
+        $bar.css('width', '0%').addClass('progress-bar-animated');
+        $('#aiBatchPercentText').text('0%');
+        $('#aiBatchCntUpdated').text('0');
+        $('#aiBatchCntSkipped').text('0');
+        $('#aiBatchCntErrors').text('0');
+
+        let updatedCount = 0;
+        let skippedCount = 0;
+        let errorCount = 0;
+        const allowedGenres = getAllowedLiteraryGenres();
+        const total = queue.length;
+
+        for (let i = 0; i < total; i++) {
+            if (aiBatchStopRequested) {
+                appendAiBatchLog('<span class="text-warning fw-semibold"><i class="bi bi-pause-circle-fill me-1"></i>Processamento interrompido pelo usuário. Os livros já concluídos foram salvos no banco.</span>');
+                break;
+            }
+
+            const book = queue[i];
+            const pct = Math.round((i / total) * 100);
+            $bar.css('width', `${pct}%`);
+            $('#aiBatchPercentText').text(`${pct}%`);
+            $('#aiBatchStatusText').text(`Processando ${i + 1} de ${total}: ${book.title || book.isbn}...`);
+
+            try {
+                const resp = await fetch('/api/ai/enrich-book', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        isbn: book.isbn || '',
+                        title: book.title || '',
+                        authors: book.authors || '',
+                        tradutor: book.tradutor || '',
+                        pais: book.pais || '',
+                        ano_pub: book.ano_pub || '',
+                        selo: book.selo || '',
+                        grupo: book.grupo || '',
+                        colecao: book.colecao || '',
+                        pages: book.pages || '',
+                        genre: book.genre || '',
+                        genero_autor: book.genero_autor || '',
+                        formato: book.formato || '',
+                        synopsis: book.synopsis || '',
+                        allowed_genres: allowedGenres,
+                        overwrite: false
+                    })
+                });
+
+                const data = await resp.json().catch(() => ({}));
+                if (!resp.ok || !data.ok || !data.fields) {
+                    const errMsg = data.error || `Erro HTTP ${resp.status}`;
+                    errorCount++;
+                    $('#aiBatchCntErrors').text(errorCount);
+                    appendAiBatchLog(`<span class="text-danger"><i class="bi bi-x-circle me-1"></i><strong>${escapeHtmlStr(book.title)}</strong>: ${escapeHtmlStr(errMsg)}</span>`);
+
+                    // Se a chave não estiver configurada, interrompe imediatamente
+                    if (data.code === 'AI_NOT_CONFIGURED' || resp.status === 503) {
+                        break;
+                    }
+                    continue;
+                }
+
+                const f = data.fields;
+                const patch = {};
+                const rawPatch = {};
+                const changedLabels = [];
+
+                if (selectedFields.has('synopsis') && isBookFieldEmpty(book.synopsis) && !isBookFieldEmpty(f.synopsis)) {
+                    patch.synopsis = f.synopsis;
+                    rawPatch['Sinopse'] = f.synopsis;
+                    changedLabels.push('Sinopse');
+                }
+                if (selectedFields.has('genre') && isBookFieldEmpty(book.genre) && !isBookFieldEmpty(f.genre)) {
+                    patch.genre = f.genre;
+                    rawPatch['Classificação literária'] = f.genre;
+                    rawPatch['Categoria literária'] = f.genre;
+                    rawPatch['Gênero'] = f.genre;
+                    changedLabels.push(`Classificação (${f.genre})`);
+                }
+                if (selectedFields.has('tradutor') && isBookFieldEmpty(book.tradutor) && !isBookFieldEmpty(f.tradutor)) {
+                    rawPatch['Tradutor'] = f.tradutor;
+                    changedLabels.push(`Tradutor (${f.tradutor})`);
+                }
+                if (selectedFields.has('authors') && isBookFieldEmpty(book.authors) && !isBookFieldEmpty(f.authors)) {
+                    patch.authors = f.authors;
+                    changedLabels.push('Autor');
+                }
+                if (selectedFields.has('pais') && isBookFieldEmpty(book.pais) && !isBookFieldEmpty(f.pais)) {
+                    const normPais = (typeof normalizeCountryName === 'function') ? normalizeCountryName(f.pais) : f.pais;
+                    patch.pais = normPais;
+                    rawPatch['País'] = normPais;
+                    rawPatch['País de publicação da obra original'] = normPais;
+                    changedLabels.push(`País (${normPais})`);
+                }
+                if (selectedFields.has('genero_autor') && isBookFieldEmpty(book.genero_autor) && !isBookFieldEmpty(f.genero_autor)) {
+                    rawPatch['Gênero do autor'] = f.genero_autor;
+                    changedLabels.push(`Gênero autor (${f.genero_autor})`);
+                }
+                if (selectedFields.has('editora')) {
+                    if (isBookFieldEmpty(book.selo) && !isBookFieldEmpty(f.selo)) {
+                        rawPatch['Selo'] = f.selo;
+                        if (!patch.publisher) patch.publisher = f.selo;
+                        changedLabels.push('Selo');
+                    }
+                    if (isBookFieldEmpty(book.grupo) && !isBookFieldEmpty(f.grupo)) {
+                        rawPatch['Grupo editorial'] = f.grupo;
+                        patch.publisher = f.grupo;
+                        changedLabels.push('Grupo');
+                    }
+                    if (isBookFieldEmpty(book.colecao) && !isBookFieldEmpty(f.colecao)) {
+                        patch.colecao = f.colecao;
+                        rawPatch['Coleção'] = f.colecao;
+                        changedLabels.push('Coleção');
+                    }
+                }
+                if (selectedFields.has('pub')) {
+                    if (isBookFieldEmpty(book.ano_pub) && !isBookFieldEmpty(f.ano_pub)) {
+                        rawPatch['Ano de Publicação'] = f.ano_pub;
+                        changedLabels.push('Ano');
+                    }
+                    if (isBookFieldEmpty(book.pages) && !isBookFieldEmpty(f.pages) && Number(f.pages) > 0) {
+                        patch.pages = String(Number(f.pages));
+                        changedLabels.push('Páginas');
+                    }
+                }
+
+                if (Object.keys(rawPatch).length > 0) {
+                    patch.raw_data = rawPatch;
+                }
+
+                if (Object.keys(patch).length > 0) {
+                    await db.collection('books').doc(book.id).set(patch, { merge: true });
+                    updatedCount++;
+                    $('#aiBatchCntUpdated').text(updatedCount);
+                    appendAiBatchLog(`<span class="text-success"><i class="bi bi-check-circle-fill me-1"></i><strong>${escapeHtmlStr(book.title)}</strong> → ${changedLabels.map(escapeHtmlStr).join(', ')}</span>`);
+                } else {
+                    skippedCount++;
+                    $('#aiBatchCntSkipped').text(skippedCount);
+                    appendAiBatchLog(`<span class="text-muted"><i class="bi bi-dash-circle me-1"></i><strong>${escapeHtmlStr(book.title)}</strong>: sem novos campos confirmados para preencher.</span>`);
+                }
+            } catch (err) {
+                console.error('Erro no lote IA para livro:', book.title, err);
+                errorCount++;
+                $('#aiBatchCntErrors').text(errorCount);
+                appendAiBatchLog(`<span class="text-danger"><i class="bi bi-x-circle me-1"></i><strong>${escapeHtmlStr(book.title)}</strong>: ${escapeHtmlStr(err.message)}</span>`);
+            }
+
+            // Pequena pausa entre requisições para respeitar limites de taxa da API
+            if (i < total - 1 && !aiBatchStopRequested) {
+                await new Promise(resolve => setTimeout(resolve, 400));
+            }
+        }
+
+        const donePct = aiBatchStopRequested ? Math.round(((updatedCount + skippedCount + errorCount) / total) * 100) : 100;
+        $bar.css('width', `${donePct}%`).removeClass('progress-bar-animated');
+        $('#aiBatchPercentText').text(`${donePct}%`);
+        $('#aiBatchStatusText').html(
+            aiBatchStopRequested
+                ? `<i class="bi bi-pause-circle-fill text-warning me-1"></i>Lote pausado (${updatedCount} atualizado(s))`
+                : `<i class="bi bi-check-circle-fill text-success me-1"></i>Lote concluído! (${updatedCount} livro(s) atualizado(s))`
+        );
+
+        aiBatchRunning = false;
+        $('#aiBatchScopeSelect, #aiBatchLimitSelect, .ai-batch-field').prop('disabled', false);
+        $('#btnStopAiBatch').addClass('d-none');
+        $('#btnStartAiBatch').removeClass('d-none');
+        $('#btnCloseAiBatch').prop('disabled', false);
+        updateAiBatchPreview();
     }
 
     // ----- SCANNER DE CÓDIGO DE BARRAS (ISBN) VIA CÂMERA -----
