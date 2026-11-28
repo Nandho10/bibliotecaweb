@@ -57,7 +57,7 @@
   html {
     background-color: var(--bg-canvas);
     color: var(--ink-primary);
-    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    font-family: "Source Sans 3", system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
   }
 
