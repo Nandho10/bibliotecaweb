@@ -1,5 +1,5 @@
-import { useMemo, useState } from "react";
-import { Filter, RotateCcw, Search } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Filter, RotateCcw, Search, X } from "lucide-react";
 import { AccordionSection } from "../ui/AccordionSection";
 import { CountryBadge } from "../ui/CountryBadge";
 import { PAPEL_PRIORITY } from "../../lib/bookUtils";
@@ -8,6 +8,11 @@ import type { Book, SidebarFilterState } from "../../types/book";
 interface SidebarFiltersProps {
   allBooks: Book[];
   filters: SidebarFilterState;
+  totalActiveCount: number;
+  desktopOpen: boolean;
+  onCloseDesktop: () => void;
+  mobileOpen: boolean;
+  onCloseMobile: () => void;
   onToggleFilter: (key: keyof SidebarFilterState, value: string) => void;
   onClearAll: () => void;
 }
@@ -20,17 +25,22 @@ interface FilterOption {
 export function SidebarFilters({
   allBooks,
   filters,
+  totalActiveCount,
+  desktopOpen,
+  onCloseDesktop,
+  mobileOpen,
+  onCloseMobile,
   onToggleFilter,
   onClearAll,
 }: SidebarFiltersProps) {
-  const [mobileOpen, setMobileOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     aquisicao: true,
     status: true,
+    formatos: false,
     heranca_fases: false,
     heranca_papeis: false,
     paises: false,
-    generos: true,
+    generos: false,
     anos_compra: false,
     selos: false,
     autores: false,
@@ -38,10 +48,14 @@ export function SidebarFilters({
   const [authorSearch, setAuthorSearch] = useState("");
   const [seloSearch, setSeloSearch] = useState("");
 
-  const activeCount = useMemo(
-    () => Object.values(filters).reduce((acc, arr) => acc + arr.length, 0),
-    [filters]
-  );
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCloseMobile();
+    };
+    window.addEventListener("keydown", onEsc);
+    return () => window.removeEventListener("keydown", onEsc);
+  }, [mobileOpen, onCloseMobile]);
 
   const toggleGroup = (k: string) =>
     setOpenGroups((prev) => ({ ...prev, [k]: !prev[k] }));
@@ -63,11 +77,18 @@ export function SidebarFilters({
     const aquisicao = countMap((b) => [b.aquisicao], "Não informado").sort((a, b) =>
       a.value.localeCompare(b.value, "pt-BR")
     );
-    const anos_compra = countMap((b) => (b.ano_compra ? [String(b.ano_compra)] : [])).sort(
-      (a, b) => Number(b.value) - Number(a.value)
-    );
     const status = countMap((b) => [b.status]).sort((a, b) =>
       a.value.localeCompare(b.value, "pt-BR")
+    );
+    const formatos = countMap((b) => [b.formato.trim()], "Não informado").sort((a, b) =>
+      a.value === "Não informado"
+        ? 1
+        : b.value === "Não informado"
+          ? -1
+          : a.value.localeCompare(b.value, "pt-BR")
+    );
+    const anos_compra = countMap((b) => (b.ano_compra ? [String(b.ano_compra)] : [])).sort(
+      (a, b) => Number(b.value) - Number(a.value)
     );
     const heranca_fases = countMap((b) => [b.heranca_fase]).sort((a, b) =>
       a.value.localeCompare(b.value, "pt-BR")
@@ -105,8 +126,9 @@ export function SidebarFilters({
 
     return {
       aquisicao,
-      anos_compra,
       status,
+      formatos,
+      anos_compra,
       heranca_fases,
       heranca_papeis,
       paises,
@@ -154,7 +176,7 @@ export function SidebarFilters({
               value={searchTerm || ""}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder={`Filtrar ${title.toLowerCase()}...`}
-              className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] py-1 pl-7 pr-2 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:border-[var(--accent-gold)] focus:outline-none"
+              className="w-full rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-canvas)] py-1 pl-7 pr-2 text-xs text-[var(--ink-primary)] placeholder:text-[var(--ink-faint)] focus:border-[var(--accent-gold)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)]/40"
             />
           </div>
         )}
@@ -164,7 +186,7 @@ export function SidebarFilters({
             return (
               <label
                 key={item.value}
-                className={`flex items-center justify-between gap-2 rounded-lg px-2 py-1 text-xs cursor-pointer transition-colors ${
+                className={`flex min-h-[30px] items-center justify-between gap-2 rounded-lg px-2 py-1 text-xs cursor-pointer transition-colors ${
                   checked
                     ? "bg-[var(--accent-pine-soft)] font-semibold text-[var(--ink-primary)]"
                     : "text-[var(--ink-secondary)] hover:bg-[var(--bg-subtle)]"
@@ -185,7 +207,7 @@ export function SidebarFilters({
                     </span>
                   )}
                 </span>
-                <span className="tabular-nums shrink-0 text-[11px] text-[var(--ink-faint)]">
+                <span className="tabular-nums shrink-0 text-[11px] font-medium text-[var(--ink-faint)]">
                   {item.count}
                 </span>
               </label>
@@ -196,47 +218,126 @@ export function SidebarFilters({
     );
   };
 
-  return (
-    <aside className="w-full shrink-0 lg:w-64">
-      <div className="overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-sm lg:sticky lg:top-[76px]">
-        <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 px-3.5 py-2.5">
-          <button
-            type="button"
-            onClick={() => setMobileOpen((v) => !v)}
-            className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--ink-primary)] cursor-pointer lg:cursor-default"
-          >
-            <Filter className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
-            <span>Filtros</span>
-            {activeCount > 0 && (
-              <span className="tabular-nums rounded-full bg-[var(--accent-pine)] px-1.5 py-0.5 text-[10px] font-bold text-white">
-                {activeCount}
-              </span>
-            )}
-          </button>
-          {activeCount > 0 && (
-            <button
-              type="button"
-              onClick={onClearAll}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent-terracotta)] hover:underline cursor-pointer"
-            >
-              <RotateCcw className="h-3 w-3" />
-              Limpar
-            </button>
-          )}
-        </div>
+  const facetList = (
+    <>
+      {renderGroup("aquisicao", "Situação no Acervo", groups.aquisicao)}
+      {renderGroup("status", "Status de Leitura", groups.status)}
+      {renderGroup("formatos", "Formato", groups.formatos)}
+      {renderGroup("generos", "Classificação Literária", groups.generos)}
+      {renderGroup("paises", "País de Origem", groups.paises)}
+      {renderGroup("heranca_fases", "Herança · Fases", groups.heranca_fases)}
+      {renderGroup("heranca_papeis", "Herança · Papel", groups.heranca_papeis)}
+      {renderGroup("anos_compra", "Ano de Compra", groups.anos_compra)}
+      {renderGroup("selos", "Selos / Editoras", groups.selos, seloSearch, setSeloSearch)}
+      {renderGroup("autores", "Autores", groups.autores, authorSearch, setAuthorSearch)}
+    </>
+  );
 
-        <div className={`${mobileOpen ? "block" : "hidden"} thin-scroll max-h-[calc(100vh-140px)] overflow-y-auto lg:block`}>
-          {renderGroup("aquisicao", "Situação no Acervo", groups.aquisicao)}
-          {renderGroup("status", "Status de Leitura", groups.status)}
-          {renderGroup("generos", "Classificação Literária", groups.generos)}
-          {renderGroup("paises", "País de Origem", groups.paises)}
-          {renderGroup("heranca_fases", "Herança · Fases", groups.heranca_fases)}
-          {renderGroup("heranca_papeis", "Herança · Papel", groups.heranca_papeis)}
-          {renderGroup("anos_compra", "Ano de Compra", groups.anos_compra)}
-          {renderGroup("selos", "Selos / Editoras", groups.selos, seloSearch, setSeloSearch)}
-          {renderGroup("autores", "Autores", groups.autores, authorSearch, setAuthorSearch)}
+  return (
+    <>
+      {/* Desktop Sticky Sidebar (collapsible, collapsed by default) */}
+      {desktopOpen && (
+        <aside className="hidden w-56 shrink-0 lg:block" aria-label="Filtros do acervo">
+          <div className="sticky top-[70px] overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-sm">
+            <div className="flex items-center justify-between gap-1 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)]/70 px-3 py-2.5">
+              <div className="flex min-w-0 items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--ink-primary)]">
+                <Filter className="h-3.5 w-3.5 shrink-0 text-[var(--accent-gold)]" />
+                <span>Filtros</span>
+                {totalActiveCount > 0 && (
+                  <span className="tabular-nums rounded-full bg-[var(--accent-pine)] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                    {totalActiveCount}
+                  </span>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-1">
+                {totalActiveCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={onClearAll}
+                    title="Limpar todos os filtros"
+                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-[var(--accent-terracotta)] hover:bg-[var(--accent-terracotta-soft)] cursor-pointer"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>Limpar</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onCloseDesktop}
+                  aria-label="Recolher painel de filtros"
+                  title="Recolher filtros"
+                  className="inline-flex h-6 w-6 items-center justify-center rounded-md text-[var(--ink-muted)] hover:bg-[var(--bg-surface)] hover:text-[var(--ink-primary)] cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="thin-scroll max-h-[calc(100vh-132px)] overflow-y-auto">
+              {facetList}
+            </div>
+          </div>
+        </aside>
+      )}
+
+      {/* Mobile / Tablet Slide-over Filter Drawer */}
+      {mobileOpen && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-[2px] lg:hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Filtros do acervo"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onCloseMobile();
+          }}
+        >
+          <div className="flex h-full w-full max-w-sm flex-col bg-[var(--bg-surface)] shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)]/80 px-4 py-3">
+              <div className="flex items-center gap-2 text-sm font-bold text-[var(--ink-primary)]">
+                <Filter className="h-4 w-4 text-[var(--accent-gold)]" />
+                <span>Filtros</span>
+                {totalActiveCount > 0 && (
+                  <span className="tabular-nums rounded-full bg-[var(--accent-pine)] px-2 py-0.5 text-[11px] font-bold text-white">
+                    {totalActiveCount}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {totalActiveCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={onClearAll}
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-[var(--accent-terracotta)] hover:bg-[var(--accent-terracotta-soft)] cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Limpar tudo
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onCloseMobile}
+                  aria-label="Fechar filtros"
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="thin-scroll flex-1 overflow-y-auto">{facetList}</div>
+
+            <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3">
+              <button
+                type="button"
+                onClick={onCloseMobile}
+                className="btn-press w-full rounded-xl bg-[var(--accent-pine)] py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[var(--accent-pine-hover)] cursor-pointer"
+              >
+                Ver resultados
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
-    </aside>
+      )}
+    </>
   );
 }

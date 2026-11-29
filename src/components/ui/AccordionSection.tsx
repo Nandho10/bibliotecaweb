@@ -27,7 +27,7 @@ export function AccordionSection({
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className={`t-acc-head flex w-full items-center justify-between gap-2 text-left cursor-pointer ${headerClassName}`}
+        className={`t-acc-head flex w-full items-center justify-between gap-2 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] focus-visible:ring-inset ${headerClassName}`}
       >
         <div className="flex min-w-0 items-center gap-2">
           {title}
@@ -47,7 +47,7 @@ export function AccordionSection({
           </svg>
         </span>
       </button>
-      <div className="t-acc-panel">
+      <div className="t-acc-panel" inert={!open} aria-hidden={!open}>
         <div className={`t-acc-panel-inner ${bodyClassName}`}>{children}</div>
       </div>
     </div>

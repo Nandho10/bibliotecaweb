@@ -5,9 +5,15 @@ interface CountryBadgeProps {
   country: string;
   compact?: boolean;
   showLabel?: boolean;
+  noTruncate?: boolean;
 }
 
-export function CountryBadge({ country, compact = false, showLabel = true }: CountryBadgeProps) {
+export function CountryBadge({
+  country,
+  compact = false,
+  showLabel = true,
+  noTruncate = false,
+}: CountryBadgeProps) {
   const [imgErr, setImgErr] = useState(false);
   if (!country || country === "Não Informado" || country === "Não informado" || country === "-") {
     return null;
@@ -37,7 +43,11 @@ export function CountryBadge({ country, compact = false, showLabel = true }: Cou
       ) : (
         <span className="text-xs leading-none">{info.emoji || "🌐"}</span>
       )}
-      {showLabel && <span className="max-w-[120px] truncate font-medium">{info.name}</span>}
+      {showLabel && (
+        <span className={`${noTruncate ? "whitespace-nowrap" : "max-w-[140px] truncate"} font-medium`}>
+          {info.name}
+        </span>
+      )}
     </span>
   );
 }

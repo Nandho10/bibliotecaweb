@@ -1,16 +1,19 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
+  BookOpen,
   BookOpenCheck,
   ExternalLink,
-  Eye,
+  MoreHorizontal,
   NotebookPen,
   Pencil,
+  RotateCcw,
   Star,
   Trash2,
 } from "lucide-react";
 import { BookCover } from "../ui/BookCover";
 import { CountryBadge } from "../ui/CountryBadge";
 import { AccordionSection } from "../ui/AccordionSection";
+import { DropdownMenu } from "../ui/DropdownMenu";
 import {
   getAmazonUrl,
   getTierMeta,
@@ -24,6 +27,10 @@ interface CardsViewProps {
   books: Book[];
   groupBy: GroupOption;
   collapsedGroups: Set<string>;
+  sidebarOpen: boolean;
+  isSignedIn: boolean;
+  hasActiveFilters: boolean;
+  onClearFilters: () => void;
   onToggleGroup: (key: string) => void;
   onShowDetails: (book: Book) => void;
   onEditBook: (book: Book) => void;
@@ -38,6 +45,10 @@ export function CardsView({
   books,
   groupBy,
   collapsedGroups,
+  sidebarOpen,
+  isSignedIn,
+  hasActiveFilters,
+  onClearFilters,
   onToggleGroup,
   onShowDetails,
   onEditBook,
@@ -47,11 +58,17 @@ export function CardsView({
 }: CardsViewProps) {
   const [visibleLimit, setVisibleLimit] = useState(PAGE_STEP);
 
+  useEffect(() => {
+    setVisibleLimit(PAGE_STEP);
+  }, [books]);
+
   const grouped = useMemo(() => {
     if (groupBy === "none") return null;
     const map = new Map<string, Book[]>();
     for (const b of books) {
-      let key = String((b as unknown as Record<string, unknown>)[groupBy] || "").trim() || "Não Classificado";
+      let key =
+        String((b as unknown as Record<string, unknown>)[groupBy] || "").trim() ||
+        "Não Classificado";
       if (groupBy === "heranca_ano") key = normalizeHerancaAno(key) || "Sem Ano Definido";
       if (!map.has(key)) map.set(key, []);
       map.get(key)!.push(b);
@@ -72,12 +89,22 @@ export function CardsView({
     return (
       <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-16 text-center">
         <BookOpenCheck className="mx-auto mb-3 h-10 w-10 text-[var(--ink-faint)]" />
-        <h3 className="font-serif-editorial text-lg font-bold text-[var(--ink-primary)]">
+        <h2 className="font-serif-editorial text-lg font-bold text-[var(--ink-primary)]">
           Nenhuma obra encontrada com esses filtros
-        </h3>
+        </h2>
         <p className="mt-1 text-sm text-[var(--ink-muted)]">
-          Ajuste a busca ou limpe os filtros na barra lateral para voltar a ver o acervo completo.
+          Ajuste a busca ou redefina os filtros ativos para voltar a ver todo o acervo.
         </p>
+        {hasActiveFilters && (
+          <button
+            type="button"
+            onClick={onClearFilters}
+            className="btn-press mt-4 inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-pine)] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[var(--accent-pine-hover)] cursor-pointer"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Limpar todos os filtros</span>
+          </button>
+        )}
       </div>
     );
   }
@@ -90,24 +117,30 @@ export function CardsView({
       totalPages > 0 ? Math.min(100, Math.round((readPages / totalPages) * 100)) : 0;
     const dica = book.heranca_dica_info;
 
+    const metaParts: string[] = [];
+    if (book.selo || book.grupo) metaParts.push(book.selo || book.grupo);
+    if (totalPages > 0) metaParts.push(`${totalPages} pág.`);
+    if (book.formato) metaParts.push(book.formato);
+
     return (
       <article
         key={book.id}
-        className="book-card-surface flex h-full overflow-hidden rounded-2xl"
+        className="book-card-surface flex h-full rounded-2xl"
       >
         {/* Cover */}
         <button
           type="button"
           onClick={() => onShowDetails(book)}
-          title="Abrir ficha catalográfica"
-          className="relative w-[112px] sm:w-[126px] shrink-0 aspect-[2/3] self-stretch cursor-pointer focus:outline-none"
+          title={`Abrir ficha de ${book.title}`}
+          aria-label={`Abrir ficha de ${book.title}`}
+          className="relative w-[96px] sm:w-[106px] shrink-0 aspect-[2/3] self-stretch overflow-hidden rounded-l-2xl cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-gold)] focus-visible:ring-inset"
         >
           <BookCover book={book} className="h-full w-full" compact />
         </button>
 
         {/* Body */}
-        <div className="flex min-w-0 flex-1 flex-col p-3.5 sm:p-4">
-          <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+        <div className="flex min-w-0 flex-1 flex-col p-3">
+          <div className="mb-1.5 flex flex-wrap items-center gap-1.5">
             {book.genre && (
               <span className="max-w-[175px] truncate rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ink-secondary)]">
                 {book.genre}
@@ -156,11 +189,11 @@ export function CardsView({
           <button
             type="button"
             onClick={() => onShowDetails(book)}
-            className="text-left cursor-pointer group"
+            className="text-left cursor-pointer group rounded-sm"
           >
-            <h3 className="font-serif-editorial line-clamp-2 text-[15px] sm:text-base font-bold leading-snug text-[var(--ink-primary)] group-hover:text-[var(--accent-gold)] transition-colors">
+            <h2 className="font-serif-editorial line-clamp-2 text-[15px] sm:text-base font-bold leading-snug text-[var(--ink-primary)] group-hover:text-[var(--accent-gold)] transition-colors">
               {book.title}
-            </h3>
+            </h2>
           </button>
 
           <p className="mt-0.5 truncate text-xs font-medium text-[var(--ink-muted)]">
@@ -169,16 +202,14 @@ export function CardsView({
 
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--ink-muted)]">
             {book.pais && <CountryBadge country={book.pais} compact />}
-            {(book.selo || book.grupo) && (
-              <span className="max-w-[150px] truncate">{book.selo || book.grupo}</span>
+            {metaParts.length > 0 && (
+              <span className="tabular-nums truncate">{metaParts.join(" · ")}</span>
             )}
-            {totalPages > 0 && <span className="tabular-nums">· {totalPages} pág.</span>}
-            {book.formato && <span>· {book.formato}</span>}
           </div>
 
           {readPages > 0 && totalPages > 0 && (
             <div className="mt-2.5">
-              <div className="flex items-center justify-between text-[10.5px] font-semibold text-[var(--ink-muted)] mb-1">
+              <div className="mb-1 flex items-center justify-between text-[10.5px] font-semibold text-[var(--ink-muted)]">
                 <span>Leitura</span>
                 <span className="tabular-nums">
                   {readPages}/{totalPages} ({progressPct}%)
@@ -193,65 +224,117 @@ export function CardsView({
             </div>
           )}
 
-          {/* Action Footer */}
+          {/* Distilled 2-control Action Footer (personal reading action + overflow menu) */}
           <div className="mt-auto flex items-center justify-between gap-2 pt-3 border-t border-[var(--border-hairline)]/70">
-            <a
-              href={getAmazonUrl(book)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn-press inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-2.5 py-1 text-[11px] font-semibold text-[var(--ink-secondary)] hover:border-[var(--accent-gold)] hover:text-[var(--ink-primary)]"
-            >
-              <span>Amazon</span>
-              <ExternalLink className="h-3 w-3" />
-            </a>
-
-            <div className="flex items-center gap-1">
+            {isSignedIn ? (
               <button
                 type="button"
                 onClick={() => onOpenJournal(book)}
-                title="Diário de Leitura"
                 aria-label={`Diário de leitura de ${book.title}`}
-                className="btn-press inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--accent-pine)] hover:border-[var(--accent-pine)] cursor-pointer"
+                className="btn-press inline-flex min-h-[38px] sm:min-h-[32px] items-center gap-1.5 rounded-lg border border-[var(--accent-pine)]/35 bg-[var(--accent-pine-soft)] px-3 py-1 text-xs font-semibold text-[var(--accent-pine)] hover:border-[var(--accent-pine)] cursor-pointer"
               >
                 <NotebookPen className="h-3.5 w-3.5" />
+                <span>Diário</span>
               </button>
+            ) : (
               <button
                 type="button"
                 onClick={() => onShowDetails(book)}
-                title="Ver ficha completa"
-                aria-label={`Ver ficha de ${book.title}`}
-                className="btn-press inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:border-[var(--accent-gold)] hover:text-[var(--ink-primary)] cursor-pointer"
+                className="btn-press inline-flex min-h-[38px] sm:min-h-[32px] items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-1 text-xs font-semibold text-[var(--ink-secondary)] hover:border-[var(--accent-gold)] hover:text-[var(--ink-primary)] cursor-pointer"
               >
-                <Eye className="h-3.5 w-3.5" />
+                <BookOpen className="h-3.5 w-3.5" />
+                <span>Ver ficha</span>
               </button>
-              <button
-                type="button"
-                onClick={() => onEditBook(book)}
-                title="Editar livro"
-                aria-label={`Editar ${book.title}`}
-                className="btn-press inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:border-[var(--accent-gold)] hover:text-[var(--ink-primary)] cursor-pointer"
-              >
-                <Pencil className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onDeleteBook(book)}
-                title="Excluir livro"
-                aria-label={`Excluir ${book.title}`}
-                className="btn-press inline-flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-muted)] hover:border-[var(--accent-terracotta)] hover:text-[var(--accent-terracotta)] cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
+            )}
+
+            <DropdownMenu
+              align="right"
+              direction="up"
+              widthClass="w-48"
+              trigger={({ open, toggle }) => (
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  aria-haspopup="menu"
+                  aria-label={`Mais opções para ${book.title}`}
+                  title="Mais opções"
+                  onClick={toggle}
+                  className="btn-press inline-flex h-10 w-10 sm:h-8 sm:w-8 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] cursor-pointer"
+                >
+                  <MoreHorizontal className="h-4 w-4" />
+                </button>
+              )}
+            >
+              {(close) => (
+                <div className="space-y-0.5 text-xs">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      close();
+                      onShowDetails(book);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                  >
+                    <BookOpen className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                    <span>Abrir ficha completa</span>
+                  </button>
+                  <a
+                    role="menuitem"
+                    href={getAmazonUrl(book)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => close()}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                    <span>Buscar na Amazon</span>
+                  </a>
+                  {isSignedIn && (
+                    <>
+                      <div className="my-1 border-t border-[var(--border-hairline)]" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          close();
+                          onEditBook(book);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)] cursor-pointer"
+                      >
+                        <Pencil className="h-3.5 w-3.5 text-[var(--ink-muted)]" />
+                        <span>Editar obra</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          close();
+                          onDeleteBook(book);
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left font-semibold text-[var(--accent-terracotta)] hover:bg-[var(--accent-terracotta-soft)] cursor-pointer"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Excluir obra</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+            </DropdownMenu>
           </div>
         </div>
       </article>
     );
   };
 
+  const gridClass = sidebarOpen
+    ? "grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4"
+    : "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4";
+
   if (grouped) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-3.5">
         {grouped.map(([groupName, groupBooks]) => {
           const isOpen = !collapsedGroups.has(groupName);
           return (
@@ -261,7 +344,7 @@ export function CardsView({
               onToggle={() => onToggleGroup(groupName)}
               className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/70"
               headerClassName="px-4 py-3 hover:bg-[var(--bg-subtle)]/60 rounded-2xl"
-              bodyClassName="px-4 pb-4 pt-1"
+              bodyClassName="px-3.5 pb-3.5 pt-1"
               title={
                 <span className="font-serif-editorial text-base font-bold text-[var(--ink-primary)]">
                   {groupName}
@@ -273,9 +356,7 @@ export function CardsView({
                 </span>
               }
             >
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
-                {groupBooks.map(renderCard)}
-              </div>
+              <div className={gridClass}>{groupBooks.map(renderCard)}</div>
             </AccordionSection>
           );
         })}
@@ -286,10 +367,8 @@ export function CardsView({
   const visibleBooks = books.slice(0, visibleLimit);
 
   return (
-    <div className="space-y-5">
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
-        {visibleBooks.map(renderCard)}
-      </div>
+    <div className="space-y-4">
+      <div className={gridClass}>{visibleBooks.map(renderCard)}</div>
 
       {visibleBooks.length < books.length && (
         <div className="flex justify-center pt-2">

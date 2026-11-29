@@ -14,8 +14,6 @@
   --ease-in-out: ease-in-out;
   --ease-out: ease-out;
   --ease-linear: linear;
-  --ease-bounce: cubic-bezier(0.34, 1.36, 0.64, 1);
-  --ease-bounce-strong: cubic-bezier(0.34, 3.85, 0.64, 1);
 
   /* Distances */
   --distance-micro: 4px;
@@ -93,10 +91,12 @@
   transform-origin: top left;
   transform: scale(var(--dropdown-pre-scale));
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
   transition:
     transform var(--dropdown-open-dur) var(--dropdown-ease),
-    opacity   var(--dropdown-open-dur) var(--dropdown-ease);
+    opacity   var(--dropdown-open-dur) var(--dropdown-ease),
+    visibility 0s linear var(--dropdown-close-dur);
   will-change: transform, opacity;
 }
 .t-dropdown[data-origin="top-right"]     { transform-origin: top right; }
@@ -108,15 +108,22 @@
 .t-dropdown.is-open {
   transform: scale(1);
   opacity: 1;
+  visibility: visible;
   pointer-events: auto;
+  transition:
+    transform var(--dropdown-open-dur) var(--dropdown-ease),
+    opacity   var(--dropdown-open-dur) var(--dropdown-ease),
+    visibility 0s linear 0s;
 }
 .t-dropdown.is-closing {
   transform: scale(var(--dropdown-closing-scale));
   opacity: 0;
+  visibility: visible;
   pointer-events: none;
   transition:
     transform var(--dropdown-close-dur) var(--dropdown-ease),
-    opacity   var(--dropdown-close-dur) var(--dropdown-ease);
+    opacity   var(--dropdown-close-dur) var(--dropdown-ease),
+    visibility 0s linear var(--dropdown-close-dur);
 }
 
 /* ── 06: Modal open / close ──────────────────────────────────── */
@@ -219,17 +226,21 @@
 .t-acc-panel-inner {
   overflow: hidden;
   opacity: 0;
+  visibility: hidden;
   filter: blur(var(--blur-small));
   transition:
     opacity var(--acc-collapse) var(--acc-ease),
-    filter  var(--acc-collapse) var(--acc-ease);
+    filter  var(--acc-collapse) var(--acc-ease),
+    visibility 0s linear var(--acc-collapse);
 }
 .t-acc[data-open="true"] .t-acc-panel-inner {
   opacity: 1;
+  visibility: visible;
   filter: blur(0);
   transition:
     opacity var(--acc-expand) var(--acc-ease),
-    filter  var(--acc-expand) var(--acc-ease);
+    filter  var(--acc-expand) var(--acc-ease),
+    visibility 0s linear 0s;
 }
 .t-acc-chevron {
   display: inline-flex;

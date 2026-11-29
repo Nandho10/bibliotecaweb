@@ -94,6 +94,7 @@ export interface DropdownLists {
 export interface SidebarFilterState {
   status: string[];
   aquisicao: string[];
+  formatos: string[];
   anos_compra: string[];
   heranca_fases: string[];
   heranca_papeis: string[];
@@ -134,11 +135,17 @@ export type GroupOption =
   | "genre"
   | "formato";
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface ToastMessage {
   id: string;
   type: "success" | "error" | "info" | "warning";
   title: string;
   description?: string;
+  action?: ToastAction;
 }
 
 export interface AiEnrichResponse {

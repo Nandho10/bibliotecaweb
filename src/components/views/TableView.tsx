@@ -1,5 +1,14 @@
-import { useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Eye, NotebookPen, Pencil, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  BookOpenCheck,
+  ChevronLeft,
+  ChevronRight,
+  Eye,
+  NotebookPen,
+  Pencil,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
 import { CountryBadge } from "../ui/CountryBadge";
 import { getTierMeta, parsePageNumber } from "../../lib/bookUtils";
 import type { Book } from "../../types/book";
@@ -11,10 +20,10 @@ export interface TableColumnDef {
 }
 
 export const TABLE_COLUMNS: TableColumnDef[] = [
-  { id: "isbn", label: "ISBN-13", defaultVisible: true },
+  { id: "isbn", label: "ISBN-13", defaultVisible: false },
   { id: "title", label: "Título", defaultVisible: true },
   { id: "authors", label: "Autor(es)", defaultVisible: true },
-  { id: "tradutor", label: "Tradutor(es)", defaultVisible: true },
+  { id: "tradutor", label: "Tradutor(es)", defaultVisible: false },
   { id: "pais", label: "País", defaultVisible: true },
   { id: "ano_pub", label: "Ano Pub.", defaultVisible: true },
   { id: "selo", label: "Selo", defaultVisible: true },
@@ -33,6 +42,9 @@ export const TABLE_COLUMNS: TableColumnDef[] = [
 interface TableViewProps {
   books: Book[];
   visibleCols: Record<string, boolean>;
+  isSignedIn: boolean;
+  hasActiveFilters: boolean;
+  onClearFilters: () => void;
   onShowDetails: (book: Book) => void;
   onEditBook: (book: Book) => void;
   onDeleteBook: (book: Book) => void;
@@ -45,6 +57,9 @@ const ROWS_PER_PAGE = 25;
 export function TableView({
   books,
   visibleCols,
+  isSignedIn,
+  hasActiveFilters,
+  onClearFilters,
   onShowDetails,
   onEditBook,
   onDeleteBook,
@@ -53,10 +68,38 @@ export function TableView({
 }: TableViewProps) {
   const [page, setPage] = useState(1);
 
+  useEffect(() => {
+    setPage(1);
+  }, [books]);
+
   const activeCols = useMemo(
     () => TABLE_COLUMNS.filter((c) => visibleCols[c.id] ?? c.defaultVisible),
     [visibleCols]
   );
+
+  if (books.length === 0) {
+    return (
+      <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-6 py-16 text-center">
+        <BookOpenCheck className="mx-auto mb-3 h-10 w-10 text-[var(--ink-faint)]" />
+        <h2 className="font-serif-editorial text-lg font-bold text-[var(--ink-primary)]">
+          Nenhuma obra encontrada na tabela
+        </h2>
+        <p className="mt-1 text-sm text-[var(--ink-muted)]">
+          Ajuste a busca ou redefina os filtros ativos para voltar a listar o acervo.
+        </p>
+        {hasActiveFilters && (
+          <button
+            type="button"
+            onClick={onClearFilters}
+            className="btn-press mt-4 inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-pine)] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[var(--accent-pine-hover)] cursor-pointer"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            <span>Limpar todos os filtros</span>
+          </button>
+        )}
+      </div>
+    );
+  }
 
   const totalPages = Math.max(1, Math.ceil(books.length / ROWS_PER_PAGE));
   const safePage = Math.min(page, totalPages);
@@ -79,6 +122,8 @@ export function TableView({
               <button
                 type="button"
                 onClick={() => onOpenHerancaDica(book)}
+                title={`Fase I — Prioridade #${prio} de compra`}
+                aria-label={`Ver dica de prioridade #${prio} para ${book.title}`}
                 className="tabular-nums rounded-full border border-[var(--accent-gold)]/50 bg-[var(--accent-gold-soft)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--accent-gold)] cursor-pointer"
               >
                 #{prio}
@@ -88,7 +133,7 @@ export function TableView({
         );
       }
       case "pais":
-        return book.pais ? <CountryBadge country={book.pais} compact /> : null;
+        return book.pais ? <CountryBadge country={book.pais} compact noTruncate /> : null;
       case "status":
         if (!book.status) return null;
         return (
@@ -136,9 +181,9 @@ export function TableView({
         <table className="w-full border-collapse text-left text-xs">
           <thead>
             <tr className="border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)]/80 text-[11px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">
-              <th className="sticky left-0 z-10 bg-[var(--bg-subtle)] px-3 py-3">Ações</th>
+              <th className="sticky left-0 z-10 bg-[var(--bg-subtle)] px-2.5 py-2.5">Ações</th>
               {activeCols.map((col) => (
-                <th key={col.id} className="whitespace-nowrap px-3 py-3">
+                <th key={col.id} className="whitespace-nowrap px-2.5 py-2.5">
                   {col.label}
                 </th>
               ))}
@@ -147,44 +192,59 @@ export function TableView({
           <tbody className="divide-y divide-[var(--border-hairline)]">
             {slice.map((book) => (
               <tr key={book.id} className="hover:bg-[var(--bg-subtle)]/45 transition-colors">
-                <td className="sticky left-0 z-10 bg-[var(--bg-surface)] px-3 py-2.5 whitespace-nowrap">
+                <td className="sticky left-0 z-10 bg-[var(--bg-surface)] px-2.5 py-2 whitespace-nowrap">
                   <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => onOpenJournal(book)}
-                      title="Diário de leitura"
-                      className="rounded-lg border border-[var(--border-hairline)] p-1.5 text-[var(--accent-pine)] hover:border-[var(--accent-pine)] cursor-pointer"
-                    >
-                      <NotebookPen className="h-3.5 w-3.5" />
-                    </button>
+                    {isSignedIn && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenJournal(book)}
+                        title="Diário de leitura"
+                        aria-label={`Diário de leitura de ${book.title}`}
+                        className="rounded-lg border border-[var(--border-hairline)] p-1.5 text-[var(--accent-pine)] hover:border-[var(--accent-pine)] cursor-pointer"
+                      >
+                        <NotebookPen className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onShowDetails(book)}
                       title="Ver detalhes"
+                      aria-label={`Ver ficha de ${book.title}`}
                       className="rounded-lg border border-[var(--border-hairline)] p-1.5 text-[var(--ink-secondary)] hover:border-[var(--accent-gold)] cursor-pointer"
                     >
                       <Eye className="h-3.5 w-3.5" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onEditBook(book)}
-                      title="Editar"
-                      className="rounded-lg border border-[var(--border-hairline)] p-1.5 text-[var(--ink-secondary)] hover:border-[var(--accent-gold)] cursor-pointer"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onDeleteBook(book)}
-                      title="Excluir"
-                      className="rounded-lg border border-[var(--border-hairline)] p-1.5 text-[var(--ink-muted)] hover:border-[var(--accent-terracotta)] hover:text-[var(--accent-terracotta)] cursor-pointer"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {isSignedIn && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onEditBook(book)}
+                          title="Editar"
+                          aria-label={`Editar ${book.title}`}
+                          className="rounded-lg border border-[var(--border-hairline)] p-1.5 text-[var(--ink-secondary)] hover:border-[var(--accent-gold)] cursor-pointer"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onDeleteBook(book)}
+                          title="Excluir"
+                          aria-label={`Excluir ${book.title}`}
+                          className="rounded-lg border border-[var(--border-hairline)] p-1.5 text-[var(--ink-muted)] hover:border-[var(--accent-terracotta)] hover:text-[var(--accent-terracotta)] cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </>
+                    )}
                   </div>
                 </td>
                 {activeCols.map((col) => (
-                  <td key={col.id} className="max-w-[260px] truncate px-3 py-2.5 text-[var(--ink-secondary)]">
+                  <td
+                    key={col.id}
+                    className={`${
+                      col.id === "pais" ? "whitespace-nowrap" : "max-w-[230px] truncate"
+                    } px-2.5 py-2 text-[var(--ink-secondary)]`}
+                  >
                     {renderCell(book, col.id)}
                   </td>
                 ))}
@@ -197,12 +257,14 @@ export function TableView({
       {/* Pagination Footer */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] bg-[var(--bg-subtle)]/50 px-4 py-3 text-xs text-[var(--ink-muted)]">
         <span className="tabular-nums">
-          Mostrando {(safePage - 1) * ROWS_PER_PAGE + 1}–{Math.min(safePage * ROWS_PER_PAGE, books.length)} de {books.length} obras
+          Mostrando {(safePage - 1) * ROWS_PER_PAGE + 1}–
+          {Math.min(safePage * ROWS_PER_PAGE, books.length)} de {books.length} obras
         </span>
         <div className="flex items-center gap-1.5">
           <button
             type="button"
             disabled={safePage <= 1}
+            aria-label="Página anterior"
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] disabled:opacity-40 cursor-pointer"
           >
@@ -214,6 +276,7 @@ export function TableView({
           <button
             type="button"
             disabled={safePage >= totalPages}
+            aria-label="Próxima página"
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] disabled:opacity-40 cursor-pointer"
           >

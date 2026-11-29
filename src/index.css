@@ -2,14 +2,15 @@
 
 :root,
 [data-theme="light"] {
+  color-scheme: light;
   --bg-canvas: #f6f3ec;
   --bg-surface: #fdfcf9;
   --bg-subtle: #efeae0;
   --bg-elevated: #ffffff;
   --ink-primary: #181c20;
   --ink-secondary: #374048;
-  --ink-muted: #5a626a;
-  --ink-faint: #848c94;
+  --ink-muted: #555d65;
+  --ink-faint: #636b73;
   --border-hairline: #e3ddd1;
   --border-strong: #cfc6b6;
   --accent-pine: #1e5b4c;
@@ -28,6 +29,7 @@
 }
 
 [data-theme="dark"] {
+  color-scheme: dark;
   --bg-canvas: #111315;
   --bg-surface: #181b1f;
   --bg-subtle: #21252b;
@@ -35,7 +37,7 @@
   --ink-primary: #f2efe9;
   --ink-secondary: #cfd4da;
   --ink-muted: #9aa2ac;
-  --ink-faint: #6c747e;
+  --ink-faint: #8b949e;
   --border-hairline: #2c323b;
   --border-strong: #3d4551;
   --accent-pine: #2e8b74;
@@ -76,6 +78,30 @@
   .font-serif-editorial {
     font-family: "Playfair Display", Georgia, serif;
   }
+
+  ::selection {
+    background-color: var(--accent-gold-soft);
+    color: var(--ink-primary);
+  }
+
+  input,
+  textarea,
+  select {
+    caret-color: var(--accent-gold);
+  }
+
+  :where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--accent-gold);
+    outline-offset: 2px;
+  }
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 .tabular-nums {

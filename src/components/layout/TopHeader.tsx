@@ -2,6 +2,7 @@ import {
   BarChart3,
   BookOpen,
   Compass,
+  Eye,
   Hourglass,
   LogIn,
   LogOut,
@@ -21,6 +22,7 @@ interface TopHeaderProps {
   onSelectSection: (view: ViewMode) => void;
   totalCount: number;
   filteredCount: number;
+  loading: boolean;
   theme: "light" | "dark";
   onToggleTheme: () => void;
   user: User | null;
@@ -33,6 +35,7 @@ export function TopHeader({
   onSelectSection,
   totalCount,
   filteredCount,
+  loading,
   theme,
   onToggleTheme,
   user,
@@ -53,156 +56,221 @@ export function TopHeader({
     }
   };
 
+  const countLabel = loading
+    ? "Carregando..."
+    : filteredCount === totalCount
+      ? `${totalCount} obras`
+      : `${filteredCount} de ${totalCount}`;
+
+  const mobileNavItems: Array<{ value: PrimarySection; label: string; icon: typeof BookOpen }> = [
+    { value: "shelf", label: "Estante", icon: BookOpen },
+    { value: "stats", label: "Estatísticas", icon: BarChart3 },
+    { value: "insights", label: "Inteligência", icon: Compass },
+    { value: "heranca", label: "Herança", icon: Hourglass },
+  ];
+
   return (
-    <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/92 backdrop-blur-md">
-      <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
-        {/* Brand */}
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => onSelectSection("cards")}
-            className="flex items-center gap-3 text-left cursor-pointer group"
-          >
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--accent-gold)]/45 bg-[#181C20] text-[var(--accent-gold)] shadow-sm transition-transform duration-200 group-hover:scale-[1.03]">
-              <BookOpen className="h-5 w-5" />
-            </span>
-            <div>
-              <div className="font-serif-editorial text-lg font-bold leading-none tracking-tight text-[var(--ink-primary)] sm:text-xl">
-                Minha Biblioteca
-              </div>
-              <div className="mt-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-gold)]">
-                Acervo &amp; Herança Familiar
-              </div>
-            </div>
-          </button>
-        </div>
-
-        {/* Primary Section Switcher (Transitions.dev 16-tabs-sliding) */}
-        <div className="order-3 flex w-full justify-start overflow-x-auto pb-0.5 sm:justify-center lg:order-2 lg:w-auto lg:pb-0">
-          <SlidingTabs<PrimarySection>
-            ariaLabel="Seções principais da biblioteca"
-            size="sm"
-            value={activePrimary}
-            onChange={handlePrimaryChange}
-            items={[
-              {
-                value: "shelf",
-                label: (
-                  <>
-                    <BookOpen className="h-3.5 w-3.5" />
-                    <span>Estante</span>
-                  </>
-                ),
-              },
-              {
-                value: "stats",
-                label: (
-                  <>
-                    <BarChart3 className="h-3.5 w-3.5" />
-                    <span>Estatísticas</span>
-                  </>
-                ),
-              },
-              {
-                value: "insights",
-                label: (
-                  <>
-                    <Compass className="h-3.5 w-3.5" />
-                    <span>Inteligência</span>
-                  </>
-                ),
-              },
-              {
-                value: "heranca",
-                label: (
-                  <>
-                    <Hourglass className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
-                    <span>Herança 35 Anos</span>
-                  </>
-                ),
-              },
-            ]}
-          />
-        </div>
-
-        {/* Right Controls */}
-        <div className="order-2 flex items-center gap-2 lg:order-3">
-          <span className="tabular-nums hidden rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-1 text-xs font-semibold text-[var(--ink-muted)] sm:inline-flex">
-            {filteredCount === totalCount
-              ? `${totalCount} obras`
-              : `${filteredCount} de ${totalCount}`}
-          </span>
-
-          <button
-            type="button"
-            onClick={onToggleTheme}
-            title={theme === "dark" ? "Mudar para tema claro" : "Mudar para tema escuro"}
-            aria-label="Alternar tema"
-            className="btn-press inline-flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] cursor-pointer"
-          >
-            {theme === "dark" ? <Sun className="h-4 w-4 text-[var(--accent-gold)]" /> : <Moon className="h-4 w-4" />}
-          </button>
-
-          {user ? (
-            <DropdownMenu
-              align="right"
-              widthClass="w-60"
-              trigger={({ toggle }) => (
-                <button
-                  type="button"
-                  onClick={toggle}
-                  className="btn-press inline-flex h-9 items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] pl-1.5 pr-3 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--border-strong)] cursor-pointer"
-                >
-                  {user.photoURL ? (
-                    <img
-                      src={user.photoURL}
-                      alt={user.displayName || "Usuário"}
-                      className="h-6 w-6 rounded-full object-cover"
-                    />
-                  ) : (
-                    <UserIcon className="h-4 w-4 text-[var(--ink-muted)]" />
-                  )}
-                  <span className="hidden max-w-[110px] truncate sm:inline">
-                    {user.displayName || user.email}
-                  </span>
-                </button>
-              )}
-            >
-              {(close) => (
-                <div className="p-1">
-                  <div className="px-2.5 py-2">
-                    <div className="truncate text-xs font-semibold text-[var(--ink-primary)]">
-                      {user.displayName || "Administrador"}
-                    </div>
-                    <div className="truncate text-[11px] text-[var(--ink-muted)]">{user.email}</div>
-                  </div>
-                  <div className="my-1 border-t border-[var(--border-hairline)]" />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      close();
-                      onLogout();
-                    }}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold text-[var(--accent-terracotta)] hover:bg-[var(--accent-terracotta-soft)] cursor-pointer"
-                  >
-                    <LogOut className="h-3.5 w-3.5" />
-                    Sair da conta
-                  </button>
-                </div>
-              )}
-            </DropdownMenu>
-          ) : (
+    <>
+      <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md">
+        <div className="mx-auto flex max-w-[1760px] items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-5 sm:py-2.5">
+          {/* Brand */}
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
-              onClick={onLogin}
-              className="btn-press inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent-pine)] hover:text-[var(--accent-pine)] cursor-pointer"
+              onClick={() => onSelectSection("cards")}
+              className="flex min-w-0 items-center gap-2.5 text-left cursor-pointer group"
             >
-              <LogIn className="h-3.5 w-3.5" />
-              <span>Entrar</span>
+              <span className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--accent-gold)]/45 bg-[#181C20] text-[var(--accent-gold)] shadow-sm transition-transform duration-200 group-hover:scale-[1.03]">
+                <BookOpen className="h-4 w-4 sm:h-5 sm:w-5" />
+              </span>
+              <div className="min-w-0">
+                <h1 className="font-serif-editorial truncate text-base font-bold leading-none tracking-tight text-[var(--ink-primary)] sm:text-xl">
+                  Minha Biblioteca
+                </h1>
+                <div className="mt-0.5 hidden truncate text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-gold)] sm:block">
+                  Acervo &amp; Herança Familiar
+                </div>
+              </div>
             </button>
-          )}
+          </div>
+
+          {/* Primary Section Switcher — Desktop & Tablet */}
+          <nav
+            aria-label="Seções principais da biblioteca"
+            className="hidden md:flex md:justify-center"
+          >
+            <SlidingTabs<PrimarySection>
+              ariaLabel="Seções principais da biblioteca"
+              size="sm"
+              value={activePrimary}
+              onChange={handlePrimaryChange}
+              items={[
+                {
+                  value: "shelf",
+                  label: (
+                    <>
+                      <BookOpen className="h-3.5 w-3.5" />
+                      <span>Estante</span>
+                    </>
+                  ),
+                },
+                {
+                  value: "stats",
+                  label: (
+                    <>
+                      <BarChart3 className="h-3.5 w-3.5" />
+                      <span>Estatísticas</span>
+                    </>
+                  ),
+                },
+                {
+                  value: "insights",
+                  label: (
+                    <>
+                      <Compass className="h-3.5 w-3.5" />
+                      <span>Inteligência</span>
+                    </>
+                  ),
+                },
+                {
+                  value: "heranca",
+                  label: (
+                    <>
+                      <Hourglass className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
+                      <span>Herança 35 Anos</span>
+                    </>
+                  ),
+                },
+              ]}
+            />
+          </nav>
+
+          {/* Right Controls */}
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <span className="tabular-nums hidden rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-1 text-xs font-semibold text-[var(--ink-muted)] sm:inline-flex">
+              {countLabel}
+            </span>
+
+            {!user && (
+              <span
+                title="Você está navegando em modo de leitura. Entre com sua conta Google para editar o acervo."
+                className="hidden items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] font-semibold text-[var(--ink-muted)] xl:inline-flex"
+              >
+                <Eye className="h-3 w-3 text-[var(--ink-faint)]" />
+                <span>Leitura</span>
+              </span>
+            )}
+
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              title={theme === "dark" ? "Mudar para tema claro" : "Mudar para tema escuro"}
+              aria-label={theme === "dark" ? "Mudar para tema claro" : "Mudar para tema escuro"}
+              className="btn-press inline-flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] cursor-pointer"
+            >
+              {theme === "dark" ? (
+                <Sun className="h-4 w-4 text-[var(--accent-gold)]" />
+              ) : (
+                <Moon className="h-4 w-4" />
+              )}
+            </button>
+
+            {user ? (
+              <DropdownMenu
+                align="right"
+                widthClass="w-60"
+                trigger={({ open, toggle }) => (
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    aria-haspopup="menu"
+                    onClick={toggle}
+                    className="btn-press inline-flex h-9 items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] pl-1.5 pr-2.5 sm:pr-3 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--border-strong)] cursor-pointer"
+                  >
+                    {user.photoURL ? (
+                      <img
+                        src={user.photoURL}
+                        alt={user.displayName || "Usuário"}
+                        className="h-6 w-6 rounded-full object-cover"
+                      />
+                    ) : (
+                      <UserIcon className="h-4 w-4 text-[var(--ink-muted)]" />
+                    )}
+                    <span className="hidden max-w-[110px] truncate sm:inline">
+                      {user.displayName || user.email}
+                    </span>
+                  </button>
+                )}
+              >
+                {(close) => (
+                  <div className="p-1">
+                    <div className="px-2.5 py-2">
+                      <div className="truncate text-xs font-semibold text-[var(--ink-primary)]">
+                        {user.displayName || "Administrador"}
+                      </div>
+                      <div className="truncate text-[11px] text-[var(--ink-muted)]">{user.email}</div>
+                    </div>
+                    <div className="my-1 border-t border-[var(--border-hairline)]" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        close();
+                        onLogout();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-semibold text-[var(--accent-terracotta)] hover:bg-[var(--accent-terracotta-soft)] cursor-pointer"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                      Sair da conta
+                    </button>
+                  </div>
+                )}
+              </DropdownMenu>
+            ) : (
+              <button
+                type="button"
+                onClick={onLogin}
+                className="btn-press inline-flex h-9 items-center gap-1.5 rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 sm:px-3.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent-pine)] hover:text-[var(--accent-pine)] cursor-pointer"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                <span>Entrar</span>
+              </button>
+            )}
+          </div>
         </div>
-      </div>
-    </header>
+      </header>
+
+      {/* Mobile Bottom Navigation Bar — keeps sticky header compact & sections within thumb reach */}
+      <nav
+        aria-label="Navegação principal mobile"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/96 backdrop-blur-md md:hidden"
+      >
+        <div className="grid grid-cols-4 px-1 py-1">
+          {mobileNavItems.map(({ value, label, icon: Icon }) => {
+            const active = activePrimary === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                aria-current={active ? "page" : undefined}
+                onClick={() => handlePrimaryChange(value)}
+                className={`flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                  active
+                    ? "bg-[var(--accent-pine-soft)] text-[var(--accent-pine)]"
+                    : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
+                }`}
+              >
+                <Icon
+                  className={`h-4 w-4 ${
+                    value === "heranca" && !active ? "text-[var(--accent-gold)]" : ""
+                  }`}
+                />
+                <span className="truncate">{label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+    </>
   );
 }

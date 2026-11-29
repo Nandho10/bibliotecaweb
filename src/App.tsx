@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { X } from "lucide-react";
+import { RotateCcw, X } from "lucide-react";
 import { TopHeader } from "./components/layout/TopHeader";
 import { ShelfToolbar } from "./components/layout/ShelfToolbar";
 import { SidebarFilters } from "./components/layout/SidebarFilters";
@@ -45,12 +45,14 @@ import type {
   QuickStatusFilter,
   SidebarFilterState,
   SortOption,
+  ToastAction,
   ViewMode,
 } from "./types/book";
 
 const EMPTY_SIDEBAR: SidebarFilterState = {
   status: [],
   aquisicao: [],
+  formatos: [],
   anos_compra: [],
   heranca_fases: [],
   heranca_papeis: [],
@@ -59,6 +61,77 @@ const EMPTY_SIDEBAR: SidebarFilterState = {
   selos: [],
   autores: [],
 };
+
+const FILTER_LABELS: Record<keyof SidebarFilterState, string> = {
+  aquisicao: "Acervo",
+  status: "Status",
+  formatos: "Formato",
+  anos_compra: "Compra",
+  heranca_fases: "Fase",
+  heranca_papeis: "Papel",
+  paises: "País",
+  generos: "Classificação",
+  selos: "Selo",
+  autores: "Autor",
+};
+
+function formatFriendlyError(err: unknown): { message: string; needsAuth: boolean } {
+  const code = String((err as { code?: string })?.code || "").toLowerCase();
+  const rawMsg = String((err as Error)?.message || "").toLowerCase();
+  if (
+    code.includes("permission-denied") ||
+    code.includes("unauthenticated") ||
+    rawMsg.includes("missing or insufficient permissions")
+  ) {
+    return {
+      message: "Você precisa estar conectado com sua conta Google de administrador para alterar o acervo.",
+      needsAuth: true,
+    };
+  }
+  if (code.includes("unavailable") || rawMsg.includes("network") || rawMsg.includes("failed to fetch")) {
+    return {
+      message: "Não foi possível conectar ao servidor. Verifique sua internet e tente novamente.",
+      needsAuth: false,
+    };
+  }
+  return {
+    message: "Não foi possível concluir a operação agora. Tente novamente em instantes.",
+    needsAuth: false,
+  };
+}
+
+function readInitialUrlState(): {
+  view: ViewMode;
+  q: string;
+  sort: SortOption;
+  group: GroupOption;
+  filters: SidebarFilterState;
+} {
+  const params = new URLSearchParams(window.location.search);
+  const rawView = params.get("view") as ViewMode | null;
+  const validViews: ViewMode[] = ["cards", "covers", "table", "stats", "insights", "heranca"];
+  const view: ViewMode = rawView && validViews.includes(rawView) ? rawView : "cards";
+
+  const sort = (params.get("sort") as SortOption | null) || "recentes";
+  const group = (params.get("group") as GroupOption | null) || "none";
+  const q = params.get("q") || "";
+
+  const filters: SidebarFilterState = { ...EMPTY_SIDEBAR };
+  (Object.keys(EMPTY_SIDEBAR) as Array<keyof SidebarFilterState>).forEach((key) => {
+    const val = params.get(`f_${key}`);
+    if (val) {
+      filters[key] = val.split("|").filter(Boolean);
+    }
+  });
+
+  return { view, q, sort, group, filters };
+}
+
+interface PendingCsvSync {
+  sourceLabel: string;
+  csvText: string;
+  estimatedRows: number;
+}
 
 export default function App() {
   const {
@@ -76,8 +149,13 @@ export default function App() {
 
   const { toasts, pushToast, dismissToast } = useToasts();
   const notify = useCallback(
-    (type: "success" | "error" | "info" | "warning", title: string, description?: string) => {
-      pushToast({ type, title, description });
+    (
+      type: "success" | "error" | "info" | "warning",
+      title: string,
+      description?: string,
+      action?: ToastAction
+    ) => {
+      pushToast({ type, title, description, action });
     },
     [pushToast]
   );
@@ -91,16 +169,29 @@ export default function App() {
     localStorage.setItem("theme", theme);
   }, [theme]);
 
-  // View & Filter State
-  const [currentView, setCurrentView] = useState<ViewMode>("cards");
-  const [lastShelfMode, setLastShelfMode] = useState<"cards" | "covers" | "table">("cards");
-  const [quickStatus, setQuickStatus] = useState<QuickStatusFilter>("all");
-  const [formatFilter, setFormatFilter] = useState<FormatFilter>("all");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [sortBy, setSortBy] = useState<SortOption>("recentes");
-  const [groupBy, setGroupBy] = useState<GroupOption>("none");
-  const [sidebarFilters, setSidebarFilters] = useState<SidebarFilterState>(EMPTY_SIDEBAR);
+  // Initial URL-restored View & Unified Filter State
+  const initialUrl = useMemo(() => readInitialUrlState(), []);
+  const [currentView, setCurrentView] = useState<ViewMode>(initialUrl.view);
+  const [lastShelfMode, setLastShelfMode] = useState<"cards" | "covers" | "table">(
+    initialUrl.view === "covers" || initialUrl.view === "table" ? initialUrl.view : "cards"
+  );
+  const [searchQuery, setSearchQuery] = useState(initialUrl.q);
+  const [sortBy, setSortBy] = useState<SortOption>(initialUrl.sort);
+  const [groupBy, setGroupBy] = useState<GroupOption>(initialUrl.group);
+  const [sidebarFilters, setSidebarFilters] = useState<SidebarFilterState>(initialUrl.filters);
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(() => new Set());
+  const [desktopFiltersOpen, setDesktopFiltersOpen] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  const handleToggleFilters = useCallback(() => {
+    if (window.innerWidth >= 1024) {
+      setDesktopFiltersOpen((v) => !v);
+    } else {
+      setMobileFiltersOpen((v) => !v);
+    }
+  }, []);
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Table visible columns persisted in localStorage
   const [visibleCols, setVisibleCols] = useState<Record<string, boolean>>(() => {
@@ -119,6 +210,8 @@ export default function App() {
   const [dicaBookId, setDicaBookId] = useState<string | null>(null);
   const [markAcqBookId, setMarkAcqBookId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Book | null>(null);
+  const [pendingCsvSync, setPendingCsvSync] = useState<PendingCsvSync | null>(null);
+  const [csvSyncing, setCsvSyncing] = useState(false);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingBook, setEditingBook] = useState<Book | null>(null);
@@ -133,6 +226,31 @@ export default function App() {
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [herancaImportOpen, setHerancaImportOpen] = useState(false);
 
+  // Persist shelf view & active filters in URL query string
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (currentView !== "cards") params.set("view", currentView);
+    else params.delete("view");
+
+    if (searchQuery.trim()) params.set("q", searchQuery.trim());
+    else params.delete("q");
+
+    if (sortBy !== "recentes") params.set("sort", sortBy);
+    else params.delete("sort");
+
+    if (groupBy !== "none") params.set("group", groupBy);
+    else params.delete("group");
+
+    (Object.keys(EMPTY_SIDEBAR) as Array<keyof SidebarFilterState>).forEach((key) => {
+      if (sidebarFilters[key].length > 0) params.set(`f_${key}`, sidebarFilters[key].join("|"));
+      else params.delete(`f_${key}`);
+    });
+
+    const qs = params.toString();
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ""}${window.location.hash}`;
+    window.history.replaceState(null, "", nextUrl);
+  }, [currentView, searchQuery, sortBy, groupBy, sidebarFilters]);
+
   // URL ?book=ID deep link
   const checkedUrlRef = useRef(false);
   useEffect(() => {
@@ -145,39 +263,170 @@ export default function App() {
     }
   }, [books]);
 
+  const handleLogin = useCallback(async () => {
+    try {
+      await loginWithGoogle();
+      notify("success", "Conectado com sucesso");
+    } catch (err) {
+      const code = (err as { code?: string }).code;
+      if (code === "auth/popup-closed-by-user") return;
+      notify("error", "Erro ao entrar com Google", formatFriendlyError(err).message);
+    }
+  }, [notify]);
+
+  const handleLogout = useCallback(async () => {
+    await logoutFromGoogle();
+    notify("info", "Sessão encerrada");
+  }, [notify]);
+
+  const requireAuth = useCallback(
+    (actionLabel: string): boolean => {
+      if (user) return true;
+      notify(
+        "warning",
+        "Login necessário",
+        `Entre com sua conta Google de administrador para ${actionLabel}.`,
+        { label: "Entrar com Google", onClick: () => void handleLogin() }
+      );
+      return false;
+    },
+    [user, notify, handleLogin]
+  );
+
+  // Global keyboard shortcuts: `/` focuses search, `n` opens Novo Livro (when signed in)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const isEditable =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+
+      if (e.key === "/" && !isEditable) {
+        if (searchInputRef.current) {
+          e.preventDefault();
+          searchInputRef.current.focus();
+          searchInputRef.current.select();
+        }
+      } else if (e.key.toLowerCase() === "n" && !isEditable && user) {
+        const anyModalOpen =
+          Boolean(detailBookId) ||
+          Boolean(journalBookId) ||
+          Boolean(dicaBookId) ||
+          Boolean(markAcqBookId) ||
+          Boolean(deleteTarget) ||
+          Boolean(pendingCsvSync) ||
+          formOpen ||
+          aiBatchOpen ||
+          scannerOpen ||
+          listsOpen ||
+          columnsOpen ||
+          herancaImportOpen;
+        if (!anyModalOpen) {
+          e.preventDefault();
+          setEditingBook(null);
+          setFormInitialTab("basico");
+          setFormOpen(true);
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    user,
+    detailBookId,
+    journalBookId,
+    dicaBookId,
+    markAcqBookId,
+    deleteTarget,
+    pendingCsvSync,
+    formOpen,
+    aiBatchOpen,
+    scannerOpen,
+    listsOpen,
+    columnsOpen,
+    herancaImportOpen,
+  ]);
+
+  // Derived unified QuickStatus & FormatFilter from sidebarFilters (single source of truth)
+  const quickStatus: QuickStatusFilter = useMemo(() => {
+    const aq = sidebarFilters.aquisicao;
+    const st = sidebarFilters.status;
+    if (aq.length === 1 && st.length === 0) {
+      if (aq[0] === "Adquirido") return "adquirido";
+      if (aq[0] === "Desejo") return "desejo";
+    }
+    if (st.length === 1 && aq.length === 0) {
+      if (st[0] === "Lendo") return "lendo";
+      if (st[0] === "Lido") return "lido";
+    }
+    return "all";
+  }, [sidebarFilters.aquisicao, sidebarFilters.status]);
+
+  const handleQuickStatusChange = (next: QuickStatusFilter) => {
+    setSidebarFilters((prev) => {
+      if (next === "all") return { ...prev, aquisicao: [], status: [] };
+      if (next === "adquirido") return { ...prev, aquisicao: ["Adquirido"], status: [] };
+      if (next === "desejo") return { ...prev, aquisicao: ["Desejo"], status: [] };
+      if (next === "lendo") return { ...prev, aquisicao: [], status: ["Lendo"] };
+      return { ...prev, aquisicao: [], status: ["Lido"] };
+    });
+  };
+
+  const formatFilter: FormatFilter = useMemo(() => {
+    if (sidebarFilters.formatos.length === 1) {
+      const f = sidebarFilters.formatos[0];
+      if (f === "Brochura" || f === "Capa Dura" || f === "E-book") return f;
+    }
+    return "all";
+  }, [sidebarFilters.formatos]);
+
+  const handleFormatFilterChange = (next: FormatFilter) => {
+    setSidebarFilters((prev) => ({
+      ...prev,
+      formatos: next === "all" ? [] : [next],
+    }));
+  };
+
+  const handleClearAllFilters = useCallback(() => {
+    setSidebarFilters(EMPTY_SIDEBAR);
+    setSearchQuery("");
+  }, []);
+
   const booksById = useMemo(() => new Map(books.map((b) => [b.id, b])), [books]);
   const detailBook = detailBookId ? booksById.get(detailBookId) ?? null : null;
   const journalBook = journalBookId ? booksById.get(journalBookId) ?? null : null;
   const dicaBook = dicaBookId ? booksById.get(dicaBookId) ?? null : null;
   const markAcqBook = markAcqBookId ? booksById.get(markAcqBookId) ?? null : null;
 
-  // Filtered & sorted books
+  // Filtered & sorted books (unified single filter pipeline)
   const filteredBooks = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
     const list = books.filter((b) => {
-      if (formatFilter !== "all" && !(b.formato || "").toLowerCase().includes(formatFilter.toLowerCase())) {
+      if (sidebarFilters.status.length > 0 && !sidebarFilters.status.includes(b.status)) {
         return false;
       }
-
-      if (quickStatus === "adquirido") {
-        const aq = (b.aquisicao || "").toLowerCase();
-        if (!(aq === "adquirido" || (!aq && b.status === "Lido"))) return false;
-      } else if (quickStatus === "desejo") {
-        const aq = (b.aquisicao || "").toLowerCase();
-        if (!(aq === "desejo" || b.status === "Wishlist")) return false;
-      } else if (quickStatus === "lendo") {
-        if ((b.status || "").toLowerCase() !== "lendo") return false;
-      } else if (quickStatus === "lido") {
-        if ((b.status || "").toLowerCase() !== "lido") return false;
+      if (sidebarFilters.aquisicao.length > 0) {
+        const aq = b.aquisicao || "";
+        const matched =
+          sidebarFilters.aquisicao.includes(aq) ||
+          (sidebarFilters.aquisicao.includes("Não informado") && !aq) ||
+          (sidebarFilters.aquisicao.includes("Adquirido") && !aq && b.status === "Lido") ||
+          (sidebarFilters.aquisicao.includes("Desejo") && b.status === "Wishlist");
+        if (!matched) return false;
       }
-
-      if (sidebarFilters.status.length > 0 && !sidebarFilters.status.includes(b.status)) return false;
-      if (
-        sidebarFilters.aquisicao.length > 0 &&
-        !sidebarFilters.aquisicao.includes(b.aquisicao) &&
-        !(sidebarFilters.aquisicao.includes("Não informado") && !b.aquisicao)
-      ) {
-        return false;
+      if (sidebarFilters.formatos.length > 0) {
+        const fmt = (b.formato || "").trim();
+        const matched =
+          sidebarFilters.formatos.some((sel) =>
+            sel === "Não informado"
+              ? !fmt
+              : fmt.toLowerCase() === sel.toLowerCase() || fmt.toLowerCase().includes(sel.toLowerCase())
+          );
+        if (!matched) return false;
       }
       if (
         sidebarFilters.anos_compra.length > 0 &&
@@ -292,7 +541,7 @@ export default function App() {
       });
     }
 
-    if (groupBy !== "none") {
+    if (groupBy !== "none" && currentView !== "table") {
       sorted.sort((a, b) => {
         let gA = String((a as unknown as Record<string, unknown>)[groupBy] || "Não Classificado");
         let gB = String((b as unknown as Record<string, unknown>)[groupBy] || "Não Classificado");
@@ -309,7 +558,7 @@ export default function App() {
     }
 
     return sorted;
-  }, [books, formatFilter, quickStatus, sidebarFilters, searchQuery, sortBy, groupBy]);
+  }, [books, sidebarFilters, searchQuery, sortBy, groupBy, currentView]);
 
   const groupKeys = useMemo(() => {
     if (groupBy === "none") return [];
@@ -349,24 +598,9 @@ export default function App() {
     });
   };
 
-  const handleLogin = async () => {
-    try {
-      await loginWithGoogle();
-      notify("success", "Conectado com sucesso");
-    } catch (err) {
-      const code = (err as { code?: string }).code;
-      if (code === "auth/popup-closed-by-user") return;
-      notify("error", "Erro ao entrar com Google", (err as Error).message);
-    }
-  };
-
-  const handleLogout = async () => {
-    await logoutFromGoogle();
-    notify("info", "Sessão encerrada");
-  };
-
   const handleConfirmDelete = async () => {
     if (!deleteTarget) return;
+    if (!requireAuth("excluir obras")) return;
     try {
       await deleteBookRecord(deleteTarget.id);
       if (detailBookId === deleteTarget.id) setDetailBookId(null);
@@ -374,46 +608,71 @@ export default function App() {
       notify("info", `Livro "${deleteTarget.title}" excluído do acervo.`);
       setDeleteTarget(null);
     } catch (err) {
-      notify("error", "Erro ao excluir", (err as Error).message);
+      const friendly = formatFriendlyError(err);
+      notify(
+        "error",
+        "Não foi possível excluir a obra",
+        friendly.message,
+        friendly.needsAuth ? { label: "Entrar com Google", onClick: () => void handleLogin() } : undefined
+      );
     }
   };
 
   const handleSyncDefaultCSV = async () => {
-    if (!user) {
-      notify("warning", "Login necessário", "Entre com sua conta Google de administrador para sincronizar.");
-      return;
-    }
+    if (!requireAuth("sincronizar a base CSV")) return;
     try {
-      notify("info", "Sincronizando base CSV...", "Aguarde enquanto os registros são atualizados.");
       const resp = await fetch("/static/minha_biblioteca_atualizada.csv");
       if (!resp.ok) throw new Error("Arquivo CSV não encontrado no servidor.");
       const text = await resp.text();
-      const count = await syncBooksFromCSVText(text, books);
-      notify("success", "Sincronização concluída", `${count} livros atualizados no Firestore.`);
+      const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+      setPendingCsvSync({
+        sourceLabel: "Base CSV padrão do servidor (minha_biblioteca_atualizada.csv)",
+        csvText: text,
+        estimatedRows: Math.max(0, lines.length - 1),
+      });
     } catch (err) {
-      notify("error", "Erro na sincronização CSV", (err as Error).message);
+      notify("error", "Erro ao carregar base CSV", formatFriendlyError(err).message);
     }
   };
 
   const handleUploadCSV = (file: File) => {
-    if (!user) {
-      notify("warning", "Login necessário", "Entre com sua conta Google de administrador.");
-      return;
-    }
+    if (!requireAuth("importar um arquivo CSV")) return;
     const reader = new FileReader();
-    reader.onload = async (e) => {
-      try {
-        const count = await syncBooksFromCSVText(String(e.target?.result || ""), books);
-        notify("success", "CSV importado", `${count} obras sincronizadas no Firestore.`);
-      } catch (err) {
-        notify("error", "Erro ao importar CSV", (err as Error).message);
-      }
+    reader.onload = (e) => {
+      const text = String(e.target?.result || "");
+      const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
+      setPendingCsvSync({
+        sourceLabel: `Arquivo local: ${file.name}`,
+        csvText: text,
+        estimatedRows: Math.max(0, lines.length - 1),
+      });
     };
     reader.readAsText(file);
   };
 
+  const handleConfirmCsvSync = async () => {
+    if (!pendingCsvSync) return;
+    if (!requireAuth("atualizar o acervo via CSV")) return;
+    setCsvSyncing(true);
+    try {
+      const count = await syncBooksFromCSVText(pendingCsvSync.csvText, books);
+      notify("success", "Sincronização concluída", `${count} obras atualizadas na sua biblioteca.`);
+      setPendingCsvSync(null);
+    } catch (err) {
+      const friendly = formatFriendlyError(err);
+      notify(
+        "error",
+        "Erro na sincronização CSV",
+        friendly.message,
+        friendly.needsAuth ? { label: "Entrar com Google", onClick: () => void handleLogin() } : undefined
+      );
+    } finally {
+      setCsvSyncing(false);
+    }
+  };
+
   const handleShareLibrary = () => {
-    const url = `${window.location.origin}${window.location.pathname}`;
+    const url = window.location.href;
     navigator.clipboard
       .writeText(url)
       .then(() => notify("success", "Link da estante copiado", url))
@@ -430,12 +689,29 @@ export default function App() {
   };
 
   const activeChips = useMemo(() => {
-    const chips: Array<{ key: keyof SidebarFilterState; value: string }> = [];
+    const chips: Array<{
+      id: string;
+      label: string;
+      onRemove: () => void;
+    }> = [];
+    if (searchQuery.trim()) {
+      chips.push({
+        id: "search",
+        label: `Busca: "${searchQuery.trim()}"`,
+        onRemove: () => setSearchQuery(""),
+      });
+    }
     (Object.keys(sidebarFilters) as Array<keyof SidebarFilterState>).forEach((k) => {
-      sidebarFilters[k].forEach((val) => chips.push({ key: k, value: val }));
+      sidebarFilters[k].forEach((val) =>
+        chips.push({
+          id: `${k}_${val}`,
+          label: `${FILTER_LABELS[k]}: ${val}`,
+          onRemove: () => handleToggleSidebarFilter(k, val),
+        })
+      );
     });
     return chips;
-  }, [sidebarFilters]);
+  }, [sidebarFilters, searchQuery]);
 
   const isShelfView = currentView === "cards" || currentView === "covers" || currentView === "table";
 
@@ -446,6 +722,7 @@ export default function App() {
         onSelectSection={(v) => handleSelectView(v === "cards" ? lastShelfMode : v)}
         totalCount={books.length}
         filteredCount={filteredBooks.length}
+        loading={loading}
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === "light" ? "dark" : "light"))}
         user={user}
@@ -453,16 +730,17 @@ export default function App() {
         onLogout={() => void handleLogout()}
       />
 
-      <main className="mx-auto max-w-[1440px] px-4 py-5 sm:px-6">
+      <main className="mx-auto max-w-[1760px] px-3 py-3 pb-20 sm:px-5 sm:py-4 md:pb-6">
         {isShelfView ? (
-          <div className="space-y-4">
+          <div className="space-y-3">
             <ShelfToolbar
               quickStatus={quickStatus}
-              onQuickStatusChange={setQuickStatus}
+              onQuickStatusChange={handleQuickStatusChange}
               formatFilter={formatFilter}
-              onFormatFilterChange={setFormatFilter}
+              onFormatFilterChange={handleFormatFilterChange}
               searchQuery={searchQuery}
               onSearchChange={setSearchQuery}
+              searchInputRef={searchInputRef}
               sortBy={sortBy}
               onSortChange={setSortBy}
               groupBy={groupBy}
@@ -474,13 +752,28 @@ export default function App() {
               onToggleAllGroups={handleToggleAllGroups}
               shelfMode={lastShelfMode}
               onShelfModeChange={handleSelectView}
+              isSignedIn={Boolean(user)}
+              onLogin={() => void handleLogin()}
+              filtersOpen={desktopFiltersOpen || mobileFiltersOpen}
+              activeFilterCount={activeChips.length}
+              filteredCount={filteredBooks.length}
+              totalCount={books.length}
+              loading={loading}
+              onToggleFilters={handleToggleFilters}
               onNewBook={() => {
+                if (!requireAuth("cadastrar novas obras")) return;
                 setEditingBook(null);
                 setFormInitialTab("basico");
                 setFormOpen(true);
               }}
-              onOpenAiBatch={() => setAiBatchOpen(true)}
-              onOpenLists={() => setListsOpen(true)}
+              onOpenAiBatch={() => {
+                if (!requireAuth("enriquecer o acervo com IA")) return;
+                setAiBatchOpen(true);
+              }}
+              onOpenLists={() => {
+                if (!requireAuth("gerenciar listas de opções")) return;
+                setListsOpen(true);
+              }}
               onOpenColumns={() => setColumnsOpen(true)}
               onExportCSV={() => {
                 if (exportBooksCSV(books)) notify("success", "CSV exportado");
@@ -494,44 +787,61 @@ export default function App() {
               onShareLibrary={handleShareLibrary}
               onSyncDefaultCSV={() => void handleSyncDefaultCSV()}
               onUploadCSVFile={handleUploadCSV}
-              onOpenHerancaImport={() => setHerancaImportOpen(true)}
+              onOpenHerancaImport={() => {
+                if (!requireAuth("importar o Plano Herança")) return;
+                setHerancaImportOpen(true);
+              }}
             />
 
-            <div className="flex flex-col gap-5 lg:flex-row lg:items-start">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
               <SidebarFilters
                 allBooks={books}
                 filters={sidebarFilters}
+                totalActiveCount={activeChips.length}
+                desktopOpen={desktopFiltersOpen}
+                onCloseDesktop={() => setDesktopFiltersOpen(false)}
+                mobileOpen={mobileFiltersOpen}
+                onCloseMobile={() => setMobileFiltersOpen(false)}
                 onToggleFilter={handleToggleSidebarFilter}
-                onClearAll={() => setSidebarFilters(EMPTY_SIDEBAR)}
+                onClearAll={handleClearAllFilters}
               />
 
               <div className="min-w-0 flex-1 space-y-3">
-                {/* Active filter chips */}
+                {/* Unified Active Filter Chips */}
                 {activeChips.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5" aria-label="Filtros ativos">
                     {activeChips.map((chip) => (
                       <button
-                        key={`${chip.key}_${chip.value}`}
+                        key={chip.id}
                         type="button"
-                        onClick={() => handleToggleSidebarFilter(chip.key, chip.value)}
+                        onClick={chip.onRemove}
+                        aria-label={`Remover filtro ${chip.label}`}
                         className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-gold)]/50 bg-[var(--accent-gold-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent-terracotta)] cursor-pointer"
                       >
-                        <span>{chip.value}</span>
+                        <span>{chip.label}</span>
                         <X className="h-3 w-3 text-[var(--ink-muted)]" />
                       </button>
                     ))}
+                    <button
+                      type="button"
+                      onClick={handleClearAllFilters}
+                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--accent-terracotta)] hover:bg-[var(--accent-terracotta-soft)] cursor-pointer"
+                    >
+                      <RotateCcw className="h-3 w-3" />
+                      <span>Limpar todos</span>
+                    </button>
                   </div>
                 )}
 
                 {loading ? (
-                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
-                    {Array.from({ length: 6 }).map((_, i) => (
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                    {Array.from({ length: 8 }).map((_, i) => (
                       <div
                         key={i}
-                        className="flex h-44 animate-pulse overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                        className="flex h-40 animate-pulse overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
                       >
-                        <div className="w-28 bg-[var(--bg-subtle)]" />
-                        <div className="flex-1 space-y-3 p-4">
+                        <div className="w-24 bg-[var(--bg-subtle)]" />
+                        <div className="flex-1 space-y-3 p-3.5">
                           <div className="h-3 w-1/3 rounded bg-[var(--bg-subtle)]" />
                           <div className="h-4 w-3/4 rounded bg-[var(--bg-subtle)]" />
                           <div className="h-3 w-1/2 rounded bg-[var(--bg-subtle)]" />
@@ -544,6 +854,10 @@ export default function App() {
                     books={filteredBooks}
                     groupBy={groupBy}
                     collapsedGroups={collapsedGroups}
+                    sidebarOpen={desktopFiltersOpen}
+                    isSignedIn={Boolean(user)}
+                    hasActiveFilters={activeChips.length > 0}
+                    onClearFilters={handleClearAllFilters}
                     onToggleGroup={(k) =>
                       setCollapsedGroups((prev) => {
                         const next = new Set(prev);
@@ -554,12 +868,19 @@ export default function App() {
                     }
                     onShowDetails={(b) => setDetailBookId(b.id)}
                     onEditBook={(b) => {
+                      if (!requireAuth("editar obras")) return;
                       setEditingBook(b);
                       setFormInitialTab("basico");
                       setFormOpen(true);
                     }}
-                    onDeleteBook={(b) => setDeleteTarget(b)}
-                    onOpenJournal={(b) => setJournalBookId(b.id)}
+                    onDeleteBook={(b) => {
+                      if (!requireAuth("excluir obras")) return;
+                      setDeleteTarget(b);
+                    }}
+                    onOpenJournal={(b) => {
+                      if (!requireAuth("registrar no Diário de Leitura")) return;
+                      setJournalBookId(b.id);
+                    }}
                     onOpenHerancaDica={(b) => setDicaBookId(b.id)}
                   />
                 ) : currentView === "covers" ? (
@@ -567,6 +888,9 @@ export default function App() {
                     books={filteredBooks}
                     groupBy={groupBy}
                     collapsedGroups={collapsedGroups}
+                    sidebarOpen={desktopFiltersOpen}
+                    hasActiveFilters={activeChips.length > 0}
+                    onClearFilters={handleClearAllFilters}
                     onToggleGroup={(k) =>
                       setCollapsedGroups((prev) => {
                         const next = new Set(prev);
@@ -581,14 +905,24 @@ export default function App() {
                   <TableView
                     books={filteredBooks}
                     visibleCols={visibleCols}
+                    isSignedIn={Boolean(user)}
+                    hasActiveFilters={activeChips.length > 0}
+                    onClearFilters={handleClearAllFilters}
                     onShowDetails={(b) => setDetailBookId(b.id)}
                     onEditBook={(b) => {
+                      if (!requireAuth("editar obras")) return;
                       setEditingBook(b);
                       setFormInitialTab("basico");
                       setFormOpen(true);
                     }}
-                    onDeleteBook={(b) => setDeleteTarget(b)}
-                    onOpenJournal={(b) => setJournalBookId(b.id)}
+                    onDeleteBook={(b) => {
+                      if (!requireAuth("excluir obras")) return;
+                      setDeleteTarget(b);
+                    }}
+                    onOpenJournal={(b) => {
+                      if (!requireAuth("registrar no Diário de Leitura")) return;
+                      setJournalBookId(b.id);
+                    }}
                     onOpenHerancaDica={(b) => setDicaBookId(b.id)}
                   />
                 )}
@@ -602,10 +936,7 @@ export default function App() {
             allBooks={books}
             onShowDetails={(b) => setDetailBookId(b.id)}
             onAddWishlistBook={async (rec) => {
-              if (!user) {
-                notify("warning", "Login necessário", "Conecte-se com sua conta Google para adicionar livros.");
-                return false;
-              }
+              if (!requireAuth("adicionar livros à Lista de Desejos")) return false;
               try {
                 await saveBookRecord(
                   {
@@ -626,7 +957,8 @@ export default function App() {
                 notify("success", `"${rec.title}" adicionado à Lista de Desejos`);
                 return true;
               } catch (err) {
-                notify("error", "Erro ao adicionar livro", (err as Error).message);
+                const friendly = formatFriendlyError(err);
+                notify("error", "Erro ao adicionar livro", friendly.message);
                 return false;
               }
             }}
@@ -640,11 +972,17 @@ export default function App() {
               handleSelectView("cards");
             }}
             onOpenHerancaDica={(b) => setDicaBookId(b.id)}
-            onMarkAcquired={(b) => setMarkAcqBookId(b.id)}
+            onMarkAcquired={(b) => {
+              if (!requireAuth("registrar aquisição")) return;
+              setMarkAcqBookId(b.id);
+            }}
             onExportLivroTombo={() => {
               if (!exportLivroTomboPDF(books)) notify("warning", "Nenhum livro vinculado ao Plano Herança");
             }}
-            onOpenHerancaImport={() => setHerancaImportOpen(true)}
+            onOpenHerancaImport={() => {
+              if (!requireAuth("importar o Plano Herança")) return;
+              setHerancaImportOpen(true);
+            }}
           />
         )}
       </main>
@@ -654,12 +992,19 @@ export default function App() {
         book={detailBook}
         onClose={() => setDetailBookId(null)}
         onEdit={(b, tab) => {
+          if (!requireAuth("editar obras")) return;
           setEditingBook(b);
           setFormInitialTab((tab as typeof formInitialTab) || "basico");
           setFormOpen(true);
         }}
-        onDelete={(b) => setDeleteTarget(b)}
-        onOpenJournal={(b) => setJournalBookId(b.id)}
+        onDelete={(b) => {
+          if (!requireAuth("excluir obras")) return;
+          setDeleteTarget(b);
+        }}
+        onOpenJournal={(b) => {
+          if (!requireAuth("registrar no Diário de Leitura")) return;
+          setJournalBookId(b.id);
+        }}
         onUpdateBook={updateBookFields}
         onNotify={notify}
       />
@@ -674,10 +1019,25 @@ export default function App() {
         dropdownLists={dropdownLists}
         onClose={() => setFormOpen(false)}
         onSave={async (payload, id) => {
-          await saveBookRecord(payload, id);
-          notify("success", id ? "Obra atualizada no acervo" : "Nova obra cadastrada");
+          if (!requireAuth("salvar alterações na biblioteca")) return;
+          try {
+            await saveBookRecord(payload, id);
+            notify("success", id ? "Obra atualizada no acervo" : "Nova obra cadastrada");
+          } catch (err) {
+            const friendly = formatFriendlyError(err);
+            notify(
+              "error",
+              "Erro ao salvar obra",
+              friendly.message,
+              friendly.needsAuth ? { label: "Entrar com Google", onClick: () => void handleLogin() } : undefined
+            );
+            throw err;
+          }
         }}
-        onDelete={(b) => setDeleteTarget(b)}
+        onDelete={(b) => {
+          if (!requireAuth("excluir obras")) return;
+          setDeleteTarget(b);
+        }}
         onCreateDropdownOption={(cat, val) => void saveDropdownOption(cat, val)}
         onOpenBarcodeScanner={() => setScannerOpen(true)}
         onNotify={notify}
@@ -734,6 +1094,7 @@ export default function App() {
         book={dicaBook}
         onClose={() => setDicaBookId(null)}
         onEditHeranca={(b) => {
+          if (!requireAuth("editar dados da Herança")) return;
           setEditingBook(b);
           setFormInitialTab("heranca");
           setFormOpen(true);
@@ -744,6 +1105,7 @@ export default function App() {
         book={markAcqBook}
         onClose={() => setMarkAcqBookId(null)}
         onConfirm={async (bookId, { preco, anoCompra, motivo }) => {
+          if (!requireAuth("registrar aquisição")) return;
           const patch: Record<string, unknown> = {
             aquisicao: "Adquirido",
             "raw_data.Aquisição": "Adquirido",
@@ -770,10 +1132,54 @@ export default function App() {
             await updateBookFields(bookId, patch);
             notify("success", "Obra marcada como Adquirida no acervo!");
           } catch (err) {
-            notify("error", "Erro ao registrar aquisição", (err as Error).message);
+            const friendly = formatFriendlyError(err);
+            notify(
+              "error",
+              "Erro ao registrar aquisição",
+              friendly.message,
+              friendly.needsAuth ? { label: "Entrar com Google", onClick: () => void handleLogin() } : undefined
+            );
           }
         }}
       />
+
+      {/* CSV Sync Confirmation Modal */}
+      <ModalShell
+        open={Boolean(pendingCsvSync)}
+        onClose={() => {
+          if (!csvSyncing) setPendingCsvSync(null);
+        }}
+        maxWidthClass="max-w-md"
+        title="Confirmar sincronização CSV?"
+        subtitle={pendingCsvSync?.sourceLabel}
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={csvSyncing}
+              onClick={() => setPendingCsvSync(null)}
+              className="btn-press rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-2 text-xs font-semibold disabled:opacity-50 cursor-pointer"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              disabled={csvSyncing}
+              onClick={() => void handleConfirmCsvSync()}
+              className="btn-press rounded-xl bg-[var(--accent-pine)] px-4 py-2 text-xs font-bold text-white hover:bg-[var(--accent-pine-hover)] disabled:opacity-50 cursor-pointer"
+            >
+              {csvSyncing ? "Sincronizando..." : "Confirmar e atualizar"}
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm text-[var(--ink-secondary)]">
+          Foram detectadas aproximadamente{" "}
+          <strong className="tabular-nums">{pendingCsvSync?.estimatedRows ?? 0}</strong> linhas no
+          arquivo. Os registros correspondentes na sua biblioteca serão atualizados com os dados do
+          CSV.
+        </p>
+      </ModalShell>
 
       {/* Delete Confirmation Modal */}
       <ModalShell
@@ -802,7 +1208,8 @@ export default function App() {
         }
       >
         <p className="text-sm text-[var(--ink-secondary)]">
-          Esta ação removerá <strong>{deleteTarget?.title}</strong> permanentemente do Firestore e não poderá ser desfeita.
+          Esta ação removerá <strong>{deleteTarget?.title}</strong> permanentemente da sua
+          biblioteca e não poderá ser desfeita.
         </p>
       </ModalShell>
 

@@ -38,6 +38,18 @@ export function ToastContainer({ toasts, onDismiss }: ToastContainerProps) {
                   {toast.description}
                 </div>
               )}
+              {toast.action && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    toast.action?.onClick();
+                    onDismiss(toast.id);
+                  }}
+                  className="mt-2 inline-flex items-center rounded-lg border border-[var(--accent-gold)]/60 bg-[var(--accent-gold-soft)] px-2.5 py-1 text-xs font-bold text-[var(--ink-primary)] hover:border-[var(--accent-gold)] cursor-pointer"
+                >
+                  {toast.action.label}
+                </button>
+              )}
             </div>
             <button
               type="button"

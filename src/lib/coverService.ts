@@ -6,6 +6,35 @@ import type { Book } from "../types/book";
 const coverCache = new Map<string, string>();
 const inFlight = new Map<string, Promise<string>>();
 
+// Rate-limit protection: limit concurrent Google Books fetches + circuit-breaker on HTTP 429
+const MAX_CONCURRENT_FETCHES = 2;
+const MIN_REQUEST_SPACING_MS = 180;
+const RATE_LIMIT_COOLDOWN_MS = 60_000;
+
+let activeFetches = 0;
+let lastFetchStartedAt = 0;
+let rateLimitedUntil = 0;
+const fetchQueue: Array<() => void> = [];
+
+function enqueueSlot(): Promise<void> {
+  if (activeFetches < MAX_CONCURRENT_FETCHES) {
+    activeFetches++;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => {
+    fetchQueue.push(() => {
+      activeFetches++;
+      resolve();
+    });
+  });
+}
+
+function releaseSlot() {
+  activeFetches = Math.max(0, activeFetches - 1);
+  const next = fetchQueue.shift();
+  if (next) next();
+}
+
 export function getCachedCover(bookId: string): string | undefined {
   return coverCache.get(bookId);
 }
@@ -14,41 +43,77 @@ export function setCachedCover(bookId: string, url: string) {
   coverCache.set(bookId, url);
 }
 
-export async function fetchCoverForBook(book: Pick<Book, "id" | "cover_url" | "isbn" | "title" | "authors">): Promise<string> {
+export async function fetchCoverForBook(
+  book: Pick<Book, "id" | "cover_url" | "isbn" | "title" | "authors">
+): Promise<string> {
   if (book.cover_url) return book.cover_url;
   const cached = coverCache.get(book.id);
   if (cached) return cached;
+
+  // Circuit breaker open after a 429 — use Folio Classics fallback immediately without network noise
+  if (Date.now() < rateLimitedUntil) {
+    return "fallback";
+  }
 
   const existing = inFlight.get(book.id);
   if (existing) return existing;
 
   const promise = (async () => {
-    const cleanIsbn = (book.isbn || "").replace(/\D/g, "");
-    const query = cleanIsbn
-      ? `isbn:${cleanIsbn}`
-      : `intitle:${encodeURIComponent(book.title)}+inauthor:${encodeURIComponent((book.authors || "").split(",")[0] || "")}`;
-
+    await enqueueSlot();
     try {
-      const res = await fetch(`https://www.googleapis.com/books/v1/volumes?q=${query}&maxResults=1`);
-      if (res.ok) {
-        const data = await res.json();
-        const links = data?.items?.[0]?.volumeInfo?.imageLinks;
-        const imgRaw: string | undefined = links?.thumbnail || links?.smallThumbnail;
-        if (imgRaw) {
-          const img = imgRaw.replace("http:", "https:");
-          coverCache.set(book.id, img);
-          if (book.id && auth.currentUser) {
-            updateDoc(doc(db, "books", book.id), { cover_url: img }).catch(() => {});
-          }
-          return img;
-        }
+      if (Date.now() < rateLimitedUntil) {
+        return "fallback";
       }
-    } catch {
-      // Fallback gracefully
-    }
 
-    coverCache.set(book.id, "fallback");
-    return "fallback";
+      const elapsed = Date.now() - lastFetchStartedAt;
+      if (elapsed < MIN_REQUEST_SPACING_MS) {
+        await new Promise((r) => setTimeout(r, MIN_REQUEST_SPACING_MS - elapsed));
+      }
+      if (Date.now() < rateLimitedUntil) {
+        return "fallback";
+      }
+      lastFetchStartedAt = Date.now();
+
+      const cleanIsbn = (book.isbn || "").replace(/\D/g, "");
+      const query = cleanIsbn
+        ? `isbn:${cleanIsbn}`
+        : `intitle:${encodeURIComponent(book.title)}+inauthor:${encodeURIComponent((book.authors || "").split(",")[0] || "")}`;
+
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 5000);
+      try {
+        const res = await fetch(
+          `https://www.googleapis.com/books/v1/volumes?q=${query}&maxResults=1`,
+          { signal: controller.signal }
+        );
+        if (res.status === 429 || res.status === 403) {
+          rateLimitedUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+          return "fallback";
+        }
+        if (res.ok) {
+          const data = await res.json();
+          const links = data?.items?.[0]?.volumeInfo?.imageLinks;
+          const imgRaw: string | undefined = links?.thumbnail || links?.smallThumbnail;
+          if (imgRaw) {
+            const img = imgRaw.replace("http:", "https:");
+            coverCache.set(book.id, img);
+            if (book.id && auth.currentUser) {
+              updateDoc(doc(db, "books", book.id), { cover_url: img }).catch(() => {});
+            }
+            return img;
+          }
+        }
+      } catch {
+        // Fallback gracefully to Folio Classics cover
+      } finally {
+        window.clearTimeout(timeoutId);
+      }
+
+      coverCache.set(book.id, "fallback");
+      return "fallback";
+    } finally {
+      releaseSlot();
+    }
   })();
 
   inFlight.set(book.id, promise);
