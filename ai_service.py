@@ -1,11 +1,47 @@
 import json
+import logging
 import os
 import re
-from typing import Any, Dict, List, Tuple
+import time
+import urllib.request
+from typing import Any, Dict, List, Optional, Tuple
 
 from google import genai
+from google.genai import types
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
+FALLBACK_GEMINI_MODELS: Tuple[str, ...] = (
+    "gemini-4-hydrogen",
+    "gemini-3.8-flash",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
+)
+
+PER_CALL_TIMEOUT_MS = 22_000
+OVERALL_BUDGET_SECONDS = 45.0
+SEARCH_COOLDOWN_SECONDS = 600.0
+BRASILAPI_TIMEOUT_SECONDS = 2.5
+
+# Warm-instance cooldown when Google Search grounding returns 429/403 on a key
+# whose non-search calls succeed (e.g., Gemini API Free Tier).
+_SEARCH_DISABLED_UNTIL: float = 0.0
+
+
+class AiServiceError(Exception):
+    """Structured error raised when Gemini enrichment cannot complete."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        code: str = "AI_ERROR",
+        http_status: int = 502,
+    ) -> None:
+        super().__init__(message)
+        self.code = code
+        self.http_status = http_status
 
 DEFAULT_LITERARY_CLASSIFICATIONS: List[str] = [
     "Romance",
@@ -70,8 +106,123 @@ def get_gemini_model() -> str:
     return (os.environ.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
 
 
+def get_candidate_models() -> List[str]:
+    primary = get_gemini_model()
+    extra_raw = (os.environ.get("GEMINI_FALLBACK_MODELS") or "").strip()
+    extras = (
+        [m.strip() for m in extra_raw.split(",") if m.strip()]
+        if extra_raw
+        else list(FALLBACK_GEMINI_MODELS)
+    )
+    ordered: List[str] = []
+    for m in [primary, *extras]:
+        if m and m not in ordered:
+            ordered.append(m)
+    return ordered
+
+
+def is_search_env_disabled() -> bool:
+    val = (os.environ.get("GEMINI_DISABLE_SEARCH") or "").strip().lower()
+    return val in {"1", "true", "yes", "on"}
+
+
 def is_ai_configured() -> bool:
     return bool(get_gemini_api_key())
+
+
+def _thinking_level_for_model(model: str) -> Optional[str]:
+    m = model.lower()
+    if not m.startswith("gemini-"):
+        return None
+    if "flash-lite" in m or m.startswith("gemini-3.6"):
+        return "minimal"
+    return "low"
+
+
+def _generation_config_for_model(model: str) -> Optional[Dict[str, Any]]:
+    level = _thinking_level_for_model(model)
+    if level:
+        return {"thinking_level": level}
+    return None
+
+
+def _get_error_status(err: Exception) -> Optional[int]:
+    for attr in ("status_code", "code"):
+        val = getattr(err, attr, None)
+        if isinstance(val, int) and 100 <= val <= 599:
+            return val
+    resp = getattr(err, "response", None)
+    if resp is not None:
+        sc = getattr(resp, "status_code", None)
+        if isinstance(sc, int) and 100 <= sc <= 599:
+            return sc
+    msg = str(err)
+    m = re.search(r"\b(400|401|403|404|408|429|500|502|503|504)\b", msg)
+    if m:
+        return int(m.group(1))
+    return None
+
+
+def _is_quota_error(err: Exception, status: Optional[int]) -> bool:
+    if status == 429:
+        return True
+    lower = str(err).lower()
+    return (
+        "resource_exhausted" in lower
+        or "too many requests" in lower
+        or "too_many_requests" in lower
+        or "quota" in lower
+    )
+
+
+def _is_auth_error(err: Exception, status: Optional[int]) -> bool:
+    if status == 401:
+        return True
+    lower = str(err).lower()
+    return (
+        "api key not valid" in lower
+        or "api_key_invalid" in lower
+        or "unauthenticated" in lower
+        or "invalid api key" in lower
+    )
+
+
+def _is_timeout_error(err: Exception, status: Optional[int]) -> bool:
+    if status in (408, 504):
+        return True
+    name = type(err).__name__.lower()
+    lower = str(err).lower()
+    return "timeout" in name or "timed out" in lower or "timeout" in lower
+
+
+def _is_unavailable_error(err: Exception, status: Optional[int]) -> bool:
+    if status in (500, 502, 503, 504):
+        return True
+    lower = str(err).lower()
+    return (
+        "service unavailable" in lower
+        or "unavailable" in lower
+        or "overloaded" in lower
+        or "high demand" in lower
+    )
+
+
+def _fetch_brasilapi_isbn(isbn: str) -> Optional[Dict[str, Any]]:
+    clean = re.sub(r"[^0-9X]", "", isbn.upper())
+    if len(clean) not in (10, 13):
+        return None
+    req = urllib.request.Request(
+        f"https://brasilapi.com.br/api/isbn/v1/{clean}",
+        headers={"User-Agent": "bibliotecaweb/2.0", "Accept": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=BRASILAPI_TIMEOUT_SECONDS) as resp:
+            if resp.status != 200:
+                return None
+            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            return data if isinstance(data, dict) else None
+    except Exception:
+        return None
 
 
 def _clean_string(val: Any) -> str:
@@ -355,38 +506,50 @@ def enrich_book_metadata(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     api_raw = payload.get("api_raw")
     api_context_str = ""
+    if not (isinstance(api_raw, dict) and api_raw) and isbn:
+        fetched_br = _fetch_brasilapi_isbn(isbn)
+        if fetched_br:
+            api_raw = {"brasilapi": fetched_br}
+
     if isinstance(api_raw, dict) and api_raw:
         try:
             api_context_str = json.dumps(api_raw, ensure_ascii=False)[:3500]
         except Exception:
             api_context_str = ""
 
-    system_instruction = (
-        "Você é um bibliotecário e catalogador editorial especialista em literatura brasileira e universal. "
-        "Sua tarefa é preencher o máximo possível dos metadados bibliográficos de um livro em português do Brasil, "
-        "para que o usuário possa revisar e validar os dados no formulário.\n"
-        "REGRAS IMPORTANTES:\n"
-        "1. Use a busca na web (Google Search) para localizar a ficha técnica da edição brasileira (Amazon Brasil, "
-        "Skoob, CBL, site da editora, Estante Virtual, etc.), buscando pelo ISBN, título, autor e editora/selo.\n"
-        "2. TRADUTOR ('tradutor'):\n"
-        "   - Separe claramente 'authors' (somente o autor original da obra) de 'tradutor' (somente o tradutor).\n"
-        "   - Se a obra foi escrita originalmente em língua portuguesa (Brasil, Portugal, Angola, Moçambique etc.), "
-        "retorne 'tradutor' como string vazia ''.\n"
-        "   - Se a obra for estrangeira (traduzida para o português), SEMPRE preencha 'tradutor' com o tradutor "
-        "da edição brasileira encontrada pelo ISBN/editora. Se o ISBN específico não trouxer confirmação absoluta, "
-        "forneça o tradutor mais provável/conhecido daquela editora ou da tradução brasileira de referência da obra "
-        "(o usuário prefere receber a melhor sugestão preenchida para conferir e validar do que o campo vazio) "
-        "e mencione brevemente em 'notes' que o campo foi sugerido para conferência.\n"
-        "3. PAÍS ('pais'): informe o país de origem do autor / da obra original em português (ex.: 'Reino Unido' "
-        "para Agatha Christie ou Tolkien, mesmo em edição brasileira; 'Brasil' para Machado de Assis).\n"
-        "4. CLASSIFICAÇÃO LITERÁRIA ('genre'): escolha EXATAMENTE uma opção da lista permitida fornecida.\n"
-        "5. SINOPSE ('synopsis'): escreva uma sinopse editorial fiel, rica e envolvente em português do Brasil "
-        "(1 a 2 parágrafos, sem spoilers do final).\n"
-        "6. GÊNERO DO AUTOR ('genero_autor'): informe 'Masculino', 'Feminino' ou 'Misto'.\n"
-        "7. MELHOR ESTIMATIVA PARA VALIDAÇÃO: para os demais campos (selo, grupo, coleção, ano_pub, pages, formato), "
-        "busque o dado exato primeiro; se houver incerteza sobre a edição específica, preencha com a melhor estimativa "
-        "baseada na edição brasileira principal e avise brevemente no campo 'notes' quais dados são estimados."
-    )
+    def _build_system_instruction(with_search: bool) -> str:
+        rule_1 = (
+            "1. Use a busca na web (Google Search) para localizar a ficha técnica da edição brasileira (Amazon Brasil, "
+            "Skoob, CBL, site da editora, Estante Virtual, etc.), buscando pelo ISBN, título, autor e editora/selo.\n"
+            if with_search
+            else "1. Utilize seu conhecimento bibliográfico e os dados fornecidos do formulário e APIs públicas para "
+            "completar com precisão a ficha técnica da edição brasileira.\n"
+        )
+        return (
+            "Você é um bibliotecário e catalogador editorial especialista em literatura brasileira e universal. "
+            "Sua tarefa é preencher o máximo possível dos metadados bibliográficos de um livro em português do Brasil, "
+            "para que o usuário possa revisar e validar os dados no formulário.\n"
+            "REGRAS IMPORTANTES:\n"
+            + rule_1
+            + "2. TRADUTOR ('tradutor'):\n"
+            "   - Separe claramente 'authors' (somente o autor original da obra) de 'tradutor' (somente o tradutor).\n"
+            "   - Se a obra foi escrita originalmente em língua portuguesa (Brasil, Portugal, Angola, Moçambique etc.), "
+            "retorne 'tradutor' como string vazia ''.\n"
+            "   - Se a obra for estrangeira (traduzida para o português), SEMPRE preencha 'tradutor' com o tradutor "
+            "da edição brasileira encontrada pelo ISBN/editora. Se o ISBN específico não trouxer confirmação absoluta, "
+            "forneça o tradutor mais provável/conhecido daquela editora ou da tradução brasileira de referência da obra "
+            "(o usuário prefere receber a melhor sugestão preenchida para conferir e validar do que o campo vazio) "
+            "e mencione brevemente em 'notes' que o campo foi sugerido para conferência.\n"
+            "3. PAÍS ('pais'): informe o país de origem do autor / da obra original em português (ex.: 'Reino Unido' "
+            "para Agatha Christie ou Tolkien, mesmo em edição brasileira; 'Brasil' para Machado de Assis).\n"
+            "4. CLASSIFICAÇÃO LITERÁRIA ('genre'): escolha EXATAMENTE uma opção da lista permitida fornecida.\n"
+            "5. SINOPSE ('synopsis'): escreva uma sinopse editorial fiel, rica e envolvente em português do Brasil "
+            "(1 a 2 parágrafos, sem spoilers do final).\n"
+            "6. GÊNERO DO AUTOR ('genero_autor'): informe 'Masculino', 'Feminino' ou 'Misto'.\n"
+            "7. MELHOR ESTIMATIVA PARA VALIDAÇÃO: para os demais campos (selo, grupo, coleção, ano_pub, pages, formato), "
+            "busque o dado exato primeiro; se houver incerteza sobre a edição específica, preencha com a melhor estimativa "
+            "baseada na edição brasileira principal e avise brevemente no campo 'notes' quais dados são estimados."
+        )
 
     user_prompt_parts = [
         "Complete e valide os dados bibliográficos do livro abaixo. "
@@ -402,87 +565,240 @@ def enrich_book_metadata(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     user_prompt = "\n".join(user_prompt_parts)
     schema = _build_schema(allowed_genres)
-    model = get_gemini_model()
+    candidate_models = get_candidate_models()
+    primary_model = candidate_models[0]
 
-    client = genai.Client(api_key=api_key)
+    # Fail fast on 429/503 (attempts=1) so we control fallbacks immediately instead
+    # of stalling 120s+ per call inside SDK retries and hitting Vercel's 300s timeout.
+    client = genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(
+            timeout=PER_CALL_TIMEOUT_MS,
+            retry_options=types.HttpRetryOptions(attempts=1),
+        ),
+    )
+
+    global _SEARCH_DISABLED_UNTIL
+    now = time.monotonic()
+    deadline = now + OVERALL_BUDGET_SECONDS
+
     used_search = False
+    used_model = primary_model
     sources: List[Dict[str, str]] = []
     fallback_note = ""
+    parsed: Optional[Dict[str, Any]] = None
+    search_quota_blocked = False
+    primary_overloaded = False
+    error_statuses: List[Optional[int]] = []
+    last_error: Optional[Exception] = None
 
-    # Tentativa 1: Chamada única combinando Google Search + saída JSON estruturada
-    try:
-        interaction = client.interactions.create(
-            model=model,
-            system_instruction=system_instruction,
-            input=user_prompt,
-            tools=[{"type": "google_search"}],
-            response_format={
+    def _create_interaction(
+        model_name: str,
+        prompt_text: str,
+        *,
+        sys_inst: Optional[str] = None,
+        with_search: bool = False,
+        with_schema: bool = True,
+    ) -> Any:
+        kwargs: Dict[str, Any] = {
+            "model": model_name,
+            "input": prompt_text,
+            "store": False,
+        }
+        if sys_inst:
+            kwargs["system_instruction"] = sys_inst
+        if with_search:
+            kwargs["tools"] = [{"type": "google_search"}]
+        if with_schema:
+            kwargs["response_format"] = {
                 "type": "text",
                 "mime_type": "application/json",
                 "schema": schema,
-            },
-            store=False,
-        )
-        used_search = True
-        sources = _extract_sources(interaction)
-        output_text = getattr(interaction, "output_text", None) or ""
-    except Exception:
-        # Tentativa 2 (2 etapas): preserva o Google Search em uma etapa de pesquisa
-        # e converte o resultado pesquisado para o JSON estruturado na etapa seguinte.
-        try:
-            search_query_prompt = (
-                f"Pesquise na web a ficha técnica completa da edição brasileira do livro:\n"
-                f"- ISBN: {isbn or 'não informado'}\n"
-                f"- Título: {title or 'não informado'}\n"
-                f"- Autor(es): {authors or 'não informado'}\n"
-                f"- Editora/Selo: {current_fields['selo'] or current_fields['grupo'] or 'não informado'}\n\n"
-                "Traga especialmente: nome do(s) tradutor(es) no Brasil (se obra estrangeira), autor original, "
-                "país de origem do autor, editora/selo, grupo editorial, coleção, ano de publicação, número de páginas, "
-                "formato e um resumo/sinopse em português."
-            )
-            search_interaction = client.interactions.create(
-                model=model,
-                input=search_query_prompt,
-                tools=[{"type": "google_search"}],
-                store=False,
-            )
-            used_search = True
-            sources = _extract_sources(search_interaction)
-            research_text = getattr(search_interaction, "output_text", None) or ""
+            }
+        gen_cfg = _generation_config_for_model(model_name)
+        if gen_cfg:
+            kwargs["generation_config"] = gen_cfg
+        return client.interactions.create(**kwargs)
 
-            structured_prompt = (
-                f"{user_prompt}\n\n"
-                f"Resultado da pesquisa na web (use como fonte principal para preencher os campos):\n{research_text}"
-            )
-            structured_interaction = client.interactions.create(
-                model=model,
-                system_instruction=system_instruction,
-                input=structured_prompt,
-                response_format={
-                    "type": "text",
-                    "mime_type": "application/json",
-                    "schema": schema,
-                },
-                store=False,
-            )
-            output_text = getattr(structured_interaction, "output_text", None) or ""
-        except Exception:
-            # Tentativa 3: fallback direto pelo conhecimento do modelo com schema JSON
-            interaction = client.interactions.create(
-                model=model,
-                system_instruction=system_instruction,
-                input=user_prompt,
-                response_format={
-                    "type": "text",
-                    "mime_type": "application/json",
-                    "schema": schema,
-                },
-                store=False,
+    # Fase 1: Tentativa com Google Search (se habilitado e fora de cooldown de cota)
+    search_allowed = not is_search_env_disabled() and now >= _SEARCH_DISABLED_UNTIL
+    if search_allowed:
+        try:
+            interaction = _create_interaction(
+                primary_model,
+                user_prompt,
+                sys_inst=_build_system_instruction(with_search=True),
+                with_search=True,
+                with_schema=True,
             )
             output_text = getattr(interaction, "output_text", None) or ""
-            fallback_note = "Preenchido com base no conhecimento do modelo (sugestões para sua conferência)."
+            parsed = _extract_json_from_text(output_text)
+            used_search = True
+            used_model = primary_model
+            sources = _extract_sources(interaction)
+        except Exception as err:
+            status = _get_error_status(err)
+            last_error = err
+            error_statuses.append(status)
+            logger.warning(
+                "Gemini search+schema failed on %s (status=%s): %s",
+                primary_model,
+                status,
+                err,
+            )
 
-    parsed = _extract_json_from_text(output_text)
+            if _is_auth_error(err, status):
+                raise AiServiceError(
+                    "Chave GEMINI_API_KEY inválida ou sem permissão. Verifique a chave configurada na Vercel.",
+                    code="AI_AUTH_ERROR",
+                    http_status=401,
+                ) from err
+
+            if status == 400 and (deadline - time.monotonic()) > 15.0:
+                # Apenas quando o modelo rejeitar a combinação google_search + schema (400),
+                # tenta a busca web em 2 etapas.
+                try:
+                    search_query_prompt = (
+                        f"Pesquise na web a ficha técnica completa da edição brasileira do livro:\n"
+                        f"- ISBN: {isbn or 'não informado'}\n"
+                        f"- Título: {title or 'não informado'}\n"
+                        f"- Autor(es): {authors or 'não informado'}\n"
+                        f"- Editora/Selo: {current_fields['selo'] or current_fields['grupo'] or 'não informado'}\n\n"
+                        "Traga especialmente: nome do(s) tradutor(es) no Brasil (se obra estrangeira), autor original, "
+                        "país de origem do autor, editora/selo, grupo editorial, coleção, ano de publicação, número de páginas, "
+                        "formato e um resumo/sinopse em português."
+                    )
+                    search_interaction = _create_interaction(
+                        primary_model,
+                        search_query_prompt,
+                        with_search=True,
+                        with_schema=False,
+                    )
+                    sources = _extract_sources(search_interaction)
+                    research_text = getattr(search_interaction, "output_text", None) or ""
+
+                    structured_prompt = (
+                        f"{user_prompt}\n\n"
+                        f"Resultado da pesquisa na web (use como fonte principal para preencher os campos):\n{research_text}"
+                    )
+                    structured_interaction = _create_interaction(
+                        primary_model,
+                        structured_prompt,
+                        sys_inst=_build_system_instruction(with_search=False),
+                        with_search=False,
+                        with_schema=True,
+                    )
+                    output_text = getattr(structured_interaction, "output_text", None) or ""
+                    parsed = _extract_json_from_text(output_text)
+                    used_search = True
+                    used_model = primary_model
+                except Exception as err2:
+                    status2 = _get_error_status(err2)
+                    last_error = err2
+                    error_statuses.append(status2)
+                    logger.warning(
+                        "Gemini 2-step search failed on %s (status=%s): %s",
+                        primary_model,
+                        status2,
+                        err2,
+                    )
+                    if _is_quota_error(err2, status2) or status2 == 403:
+                        search_quota_blocked = True
+            elif _is_quota_error(err, status) or status == 403:
+                search_quota_blocked = True
+            elif _is_unavailable_error(err, status) or _is_timeout_error(err, status):
+                primary_overloaded = True
+    else:
+        search_quota_blocked = not is_search_env_disabled()
+
+    # Fase 2: Fallback direto sem Google Search percorrendo a cadeia de modelos
+    if parsed is None:
+        if primary_overloaded and len(candidate_models) > 1:
+            phase2_models = [*candidate_models[1:], primary_model]
+        else:
+            phase2_models = list(candidate_models)
+
+        sys_no_search = _build_system_instruction(with_search=False)
+        for candidate in phase2_models:
+            if time.monotonic() >= deadline:
+                logger.warning("AI enrichment overall budget exhausted before trying %s", candidate)
+                break
+            try:
+                interaction = _create_interaction(
+                    candidate,
+                    user_prompt,
+                    sys_inst=sys_no_search,
+                    with_search=False,
+                    with_schema=True,
+                )
+                output_text = getattr(interaction, "output_text", None) or ""
+                parsed = _extract_json_from_text(output_text)
+                used_model = candidate
+                used_search = False
+                sources = []
+
+                if search_quota_blocked:
+                    _SEARCH_DISABLED_UNTIL = time.monotonic() + SEARCH_COOLDOWN_SECONDS
+                    fallback_note = (
+                        "Preenchido pelo conhecimento do modelo (busca web indisponível no plano/cota atual da API; "
+                        "confira os dados da edição)."
+                    )
+                else:
+                    fallback_note = (
+                        "Preenchido com base no conhecimento do modelo (sugestões para sua conferência)."
+                    )
+                break
+            except Exception as err:
+                status = _get_error_status(err)
+                last_error = err
+                error_statuses.append(status)
+                logger.warning(
+                    "Gemini fallback failed on %s (status=%s): %s",
+                    candidate,
+                    status,
+                    err,
+                )
+                if _is_auth_error(err, status):
+                    raise AiServiceError(
+                        "Chave GEMINI_API_KEY inválida ou sem permissão. Verifique a chave configurada na Vercel.",
+                        code="AI_AUTH_ERROR",
+                        http_status=401,
+                    ) from err
+
+    if parsed is None:
+        non_none = [s for s in error_statuses if s is not None]
+        if non_none and all(s == 429 for s in non_none):
+            raise AiServiceError(
+                "Limite de requisições da API Gemini atingido no momento. Aguarde alguns instantes ou verifique a cota da sua chave no Google AI Studio.",
+                code="AI_QUOTA_EXCEEDED",
+                http_status=429,
+            )
+        if any(s in (500, 502, 503) for s in non_none) or (
+            last_error is not None and _is_unavailable_error(last_error, _get_error_status(last_error))
+        ):
+            raise AiServiceError(
+                "Os servidores da IA Gemini estão temporariamente sobrecarregados (503). Tente novamente em alguns segundos.",
+                code="AI_OVERLOADED",
+                http_status=503,
+            )
+        if last_error is not None and _is_timeout_error(last_error, _get_error_status(last_error)):
+            raise AiServiceError(
+                "A consulta à IA Gemini excedeu o tempo limite. Tente novamente em instantes.",
+                code="AI_TIMEOUT",
+                http_status=504,
+            )
+        if any(s == 429 for s in non_none):
+            raise AiServiceError(
+                "A API Gemini retornou limite de cota (429) e indisponibilidade temporária nos modelos. Tente novamente em instantes.",
+                code="AI_QUOTA_EXCEEDED",
+                http_status=429,
+            )
+        raise AiServiceError(
+            f"Erro ao consultar a IA (Gemini): {last_error or 'nenhum modelo respondeu'}",
+            code="AI_ERROR",
+            http_status=502,
+        )
+
     fields, notes = _sanitize_fields(parsed, allowed_genres)
 
     if fallback_note:
@@ -490,7 +806,7 @@ def enrich_book_metadata(payload: Dict[str, Any]) -> Dict[str, Any]:
 
     return {
         "ok": True,
-        "model": model,
+        "model": used_model,
         "used_search": used_search,
         "fields": fields,
         "sources": sources,

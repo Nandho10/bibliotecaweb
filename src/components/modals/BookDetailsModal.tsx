@@ -91,25 +91,48 @@ export function BookDetailsModal({
         synopsis = br?.synopsis || gb?.items?.[0]?.volumeInfo?.description || "";
       }
 
+      let aiErrorMsg = "";
       if (!synopsis) {
-        const resp = await fetch("/api/ai/enrich-book", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            isbn: book.isbn,
-            title: book.title,
-            authors: book.authors,
-            selo: book.selo,
-          }),
-        });
-        const data = await resp.json().catch(() => ({}));
-        if (resp.ok && data.ok && data.fields?.synopsis) {
-          synopsis = data.fields.synopsis;
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 55_000);
+        try {
+          const resp = await fetch("/api/ai/enrich-book", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
+            body: JSON.stringify({
+              isbn: book.isbn,
+              title: book.title,
+              authors: book.authors,
+              selo: book.selo,
+            }),
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (resp.ok && data.ok && data.fields?.synopsis) {
+            synopsis = data.fields.synopsis;
+          } else if (!resp.ok || !data.ok) {
+            aiErrorMsg =
+              data.error ||
+              (resp.status === 504
+                ? "A consulta à IA excedeu o tempo limite (504). Tente novamente."
+                : `Não foi possível consultar a IA (HTTP ${resp.status}).`);
+          }
+        } catch (err) {
+          aiErrorMsg =
+            (err as Error).name === "AbortError"
+              ? "A consulta à IA demorou mais do que o esperado. Tente novamente."
+              : (err as Error).message;
+        } finally {
+          window.clearTimeout(timeoutId);
         }
       }
 
       if (!synopsis) {
-        onNotify("warning", "Sinopse não encontrada", "Tente editar a ficha ou consultar a IA no modal de edição.");
+        onNotify(
+          "warning",
+          aiErrorMsg ? "Não foi possível consultar a IA" : "Sinopse não encontrada",
+          aiErrorMsg || "Tente editar a ficha ou consultar a IA no modal de edição."
+        );
         return;
       }
 

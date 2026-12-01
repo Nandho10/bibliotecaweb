@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, Play, Sparkles, Square, XCircle } from "lucide-react";
 import { ModalShell } from "../ui/ModalShell";
 import { ThinkingStatus } from "../ui/ThinkingStatus";
@@ -45,8 +45,17 @@ export function AiBatchModal({
   );
   const [running, setRunning] = useState(false);
   const stopRef = useRef(false);
+  const abortRef = useRef<AbortController | null>(null);
   const [progress, setProgress] = useState({ pct: 0, status: "", updated: 0, skipped: 0, errors: 0 });
   const [logs, setLogs] = useState<Array<{ id: string; tone: "ok" | "skip" | "err"; text: string }>>([]);
+
+  useEffect(() => {
+    return () => {
+      stopRef.current = true;
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
+  }, []);
 
   const diagnosis = useMemo(
     () => ({
@@ -131,10 +140,19 @@ export function AiBatchModal({
         errors,
       });
 
+      const controller = new AbortController();
+      abortRef.current = controller;
+      let timedOut = false;
+      const timeoutId = window.setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, 55_000);
+
       try {
         const resp = await fetch("/api/ai/enrich-book", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
           body: JSON.stringify({
             isbn: book.isbn,
             title: book.title,
@@ -157,11 +175,24 @@ export function AiBatchModal({
         const data = (await resp.json().catch(() => ({}))) as AiEnrichResponse;
         if (!resp.ok || !data.ok || !data.fields) {
           errors++;
+          const errText =
+            data.error ||
+            (resp.status === 504
+              ? "Tempo limite excedido no servidor (504)."
+              : `HTTP ${resp.status}`);
           setLogs((prev) => [
-            { id: `${book.id}_${i}`, tone: "err", text: `${book.title}: ${data.error || `HTTP ${resp.status}`}` },
+            { id: `${book.id}_${i}`, tone: "err", text: `${book.title}: ${errText}` },
             ...prev,
           ]);
-          if (data.code === "AI_NOT_CONFIGURED" || resp.status === 503) break;
+          if (
+            data.code === "AI_NOT_CONFIGURED" ||
+            data.code === "AI_AUTH_ERROR" ||
+            data.code === "AI_QUOTA_EXCEEDED" ||
+            resp.status === 401 ||
+            resp.status === 429
+          ) {
+            break;
+          }
           continue;
         }
 
@@ -243,11 +274,27 @@ export function AiBatchModal({
           ]);
         }
       } catch (err) {
+        if (controller.signal.aborted && !timedOut) {
+          setLogs((prev) => [
+            { id: `stop_${i}`, tone: "skip", text: "Interrompido pelo usuário. Livros anteriores já foram salvos." },
+            ...prev,
+          ]);
+          break;
+        }
         errors++;
         setLogs((prev) => [
-          { id: `${book.id}_${i}`, tone: "err", text: `${book.title}: ${(err as Error).message}` },
+          {
+            id: `${book.id}_${i}`,
+            tone: "err",
+            text: `${book.title}: ${timedOut ? "Tempo limite excedido (55s)." : (err as Error).message}`,
+          },
           ...prev,
         ]);
+      } finally {
+        window.clearTimeout(timeoutId);
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+        }
       }
 
       if (i < queue.length - 1 && !stopRef.current) {
@@ -291,6 +338,7 @@ export function AiBatchModal({
                 type="button"
                 onClick={() => {
                   stopRef.current = true;
+                  abortRef.current?.abort();
                 }}
                 className="btn-press inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-terracotta)] px-4 py-2 text-xs font-bold text-white cursor-pointer"
               >

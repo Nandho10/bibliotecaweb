@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from "react";
+import { parseCssDurationMs } from "../../lib/cssDuration";
 
 interface ThinkingStatusProps {
   states: string[];
@@ -27,10 +28,7 @@ export function ThinkingStatus({ states, className = "" }: ThinkingStatusProps) 
 
     if (states.length === 1) return;
 
-    const ms = (name: string, fb: number) => {
-      const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name));
-      return Number.isFinite(v) ? v : fb;
-    };
+    const ms = (name: string, fb: number) => parseCssDurationMs(name, fb);
 
     let idx = 0;
     let alive = true;

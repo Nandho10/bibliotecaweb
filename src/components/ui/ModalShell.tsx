@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { parseCssDurationMs } from "../../lib/cssDuration";
 
 interface ModalShellProps {
   open: boolean;
@@ -14,10 +15,7 @@ interface ModalShellProps {
 }
 
 function getModalCloseDuration(): number {
-  const val = parseFloat(
-    getComputedStyle(document.documentElement).getPropertyValue("--modal-close-dur")
-  );
-  return Number.isFinite(val) ? val : 150;
+  return parseCssDurationMs("--modal-close-dur", 150);
 }
 
 export function ModalShell({

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { parseCssDurationMs } from "../../lib/cssDuration";
 
 interface DropdownMenuProps {
   trigger: (props: { open: boolean; toggle: () => void }) => ReactNode;
@@ -9,10 +10,7 @@ interface DropdownMenuProps {
 }
 
 function getDropdownCloseDuration(): number {
-  const val = parseFloat(
-    getComputedStyle(document.documentElement).getPropertyValue("--dropdown-close-dur")
-  );
-  return Number.isFinite(val) ? val : 150;
+  return parseCssDurationMs("--dropdown-close-dur", 150);
 }
 
 export function DropdownMenu({

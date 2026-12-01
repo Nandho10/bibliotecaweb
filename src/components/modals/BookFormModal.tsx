@@ -165,9 +165,27 @@ export function BookFormModal({
     sources?: Array<{ title: string; url: string }>;
   } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<BookFormState>(form);
+  formRef.current = form;
+  const aiAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    if (!open) return;
+    return () => {
+      aiAbortRef.current?.abort();
+      aiAbortRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      aiAbortRef.current?.abort();
+      aiAbortRef.current = null;
+      setAiLoading(false);
+      return;
+    }
+    aiAbortRef.current?.abort();
+    aiAbortRef.current = null;
+    setAiLoading(false);
     setTab(initialTab);
     setAiFeedback(null);
     if (editingBook) {
@@ -346,12 +364,22 @@ export function BookFormModal({
       return;
     }
 
+    aiAbortRef.current?.abort();
+    const controller = new AbortController();
+    aiAbortRef.current = controller;
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 55_000);
+
     setAiLoading(true);
     setAiFeedback(null);
     try {
       const resp = await fetch("/api/ai/enrich-book", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
           isbn: snap.isbn,
           title: snap.title,
@@ -373,81 +401,98 @@ export function BookFormModal({
         }),
       });
       const data = (await resp.json().catch(() => ({}))) as AiEnrichResponse;
+      if (controller.signal.aborted) return;
+
       if (!resp.ok || !data.ok || !data.fields) {
+        const isWarn =
+          data.code === "AI_NOT_CONFIGURED" ||
+          data.code === "AI_QUOTA_EXCEEDED" ||
+          data.code === "AI_OVERLOADED" ||
+          resp.status === 429 ||
+          resp.status === 503;
+        const fallbackMsg =
+          resp.status === 504
+            ? "A consulta à IA excedeu o tempo limite no servidor (504). Tente novamente em instantes."
+            : `Não foi possível consultar a IA no momento (HTTP ${resp.status}).`;
         setAiFeedback({
-          tone: data.code === "AI_NOT_CONFIGURED" || resp.status === 503 ? "warning" : "error",
-          text: data.error || "Não foi possível consultar a IA no momento.",
+          tone: isWarn ? "warning" : "error",
+          text: data.error || fallbackMsg,
         });
         return;
       }
 
       const f = data.fields;
+      const base = opts.snapshot || formRef.current;
+      const patch: Partial<BookFormState> = {};
       const filled: string[] = [];
       const isEmpty = (v: unknown) => v === null || v === undefined || String(v).trim() === "";
       const shouldFill = (cur: string, extra = false) => Boolean(opts.overwrite) || isEmpty(cur) || extra;
 
-      setForm((prev) => {
-        const next = { ...prev };
-        if (!isEmpty(f.title) && shouldFill(prev.title)) {
-          next.title = String(f.title);
-          filled.push("Título");
-        }
-        const tradMixed =
-          !isEmpty(f.tradutor) &&
-          !isEmpty(prev.authors) &&
-          String(f.tradutor)
-            .split(",")
-            .some((t) => t.trim() && prev.authors.toLowerCase().includes(t.trim().toLowerCase()));
-        if (!isEmpty(f.authors) && shouldFill(prev.authors, tradMixed && String(f.authors).toLowerCase() !== prev.authors.toLowerCase())) {
-          next.authors = String(f.authors);
-          filled.push("Autor(es)");
-        }
-        if (!isEmpty(f.tradutor) && shouldFill(prev.tradutor)) {
-          next.tradutor = String(f.tradutor);
-          filled.push("Tradutor(es)");
-        }
-        if (!isEmpty(f.pais) && shouldFill(prev.pais, Boolean(opts.allowFixGuessedPais))) {
-          next.pais = (normalizeCountryName(f.pais) as string) || String(f.pais);
-          filled.push("País");
-        }
-        if (!isEmpty(f.ano_pub) && shouldFill(prev.ano_pub)) {
-          next.ano_pub = String(f.ano_pub);
-          filled.push("Ano");
-        }
-        if (!isEmpty(f.selo) && shouldFill(prev.selo)) {
-          next.selo = String(f.selo);
-          filled.push("Selo");
-        }
-        if (!isEmpty(f.grupo) && shouldFill(prev.grupo)) {
-          next.grupo = String(f.grupo);
-          filled.push("Grupo");
-        }
-        if (!isEmpty(f.colecao) && shouldFill(prev.colecao)) {
-          next.colecao = String(f.colecao);
-          filled.push("Coleção");
-        }
-        if (!isEmpty(f.pages) && Number(f.pages) > 0 && shouldFill(prev.pages)) {
-          next.pages = String(Number(f.pages));
-          filled.push("Páginas");
-        }
-        if (!isEmpty(f.genre) && shouldFill(prev.genre, Boolean(opts.allowFixRawGenre))) {
-          next.genre = String(f.genre);
-          filled.push("Classificação");
-        }
-        if (!isEmpty(f.genero_autor) && shouldFill(prev.genero_autor)) {
-          next.genero_autor = String(f.genero_autor);
-          filled.push("Gênero do autor");
-        }
-        if (!isEmpty(f.formato) && shouldFill(prev.formato)) {
-          next.formato = String(f.formato);
-          filled.push("Formato");
-        }
-        if (!isEmpty(f.synopsis) && shouldFill(prev.synopsis)) {
-          next.synopsis = String(f.synopsis);
-          filled.push("Sinopse");
-        }
-        return next;
-      });
+      if (!isEmpty(f.title) && shouldFill(base.title)) {
+        patch.title = String(f.title);
+        filled.push("Título");
+      }
+      const tradMixed =
+        !isEmpty(f.tradutor) &&
+        !isEmpty(base.authors) &&
+        String(f.tradutor)
+          .split(",")
+          .some((t) => t.trim() && base.authors.toLowerCase().includes(t.trim().toLowerCase()));
+      if (
+        !isEmpty(f.authors) &&
+        shouldFill(base.authors, tradMixed && String(f.authors).toLowerCase() !== base.authors.toLowerCase())
+      ) {
+        patch.authors = String(f.authors);
+        filled.push("Autor(es)");
+      }
+      if (!isEmpty(f.tradutor) && shouldFill(base.tradutor)) {
+        patch.tradutor = String(f.tradutor);
+        filled.push("Tradutor(es)");
+      }
+      if (!isEmpty(f.pais) && shouldFill(base.pais, Boolean(opts.allowFixGuessedPais))) {
+        patch.pais = (normalizeCountryName(f.pais) as string) || String(f.pais);
+        filled.push("País");
+      }
+      if (!isEmpty(f.ano_pub) && shouldFill(base.ano_pub)) {
+        patch.ano_pub = String(f.ano_pub);
+        filled.push("Ano");
+      }
+      if (!isEmpty(f.selo) && shouldFill(base.selo)) {
+        patch.selo = String(f.selo);
+        filled.push("Selo");
+      }
+      if (!isEmpty(f.grupo) && shouldFill(base.grupo)) {
+        patch.grupo = String(f.grupo);
+        filled.push("Grupo");
+      }
+      if (!isEmpty(f.colecao) && shouldFill(base.colecao)) {
+        patch.colecao = String(f.colecao);
+        filled.push("Coleção");
+      }
+      if (!isEmpty(f.pages) && Number(f.pages) > 0 && shouldFill(base.pages)) {
+        patch.pages = String(Number(f.pages));
+        filled.push("Páginas");
+      }
+      if (!isEmpty(f.genre) && shouldFill(base.genre, Boolean(opts.allowFixRawGenre))) {
+        patch.genre = String(f.genre);
+        filled.push("Classificação");
+      }
+      if (!isEmpty(f.genero_autor) && shouldFill(base.genero_autor)) {
+        patch.genero_autor = String(f.genero_autor);
+        filled.push("Gênero do autor");
+      }
+      if (!isEmpty(f.formato) && shouldFill(base.formato)) {
+        patch.formato = String(f.formato);
+        filled.push("Formato");
+      }
+      if (!isEmpty(f.synopsis) && shouldFill(base.synopsis)) {
+        patch.synopsis = String(f.synopsis);
+        filled.push("Sinopse");
+      }
+
+      if (Object.keys(patch).length > 0) {
+        setForm((prev) => ({ ...prev, ...patch }));
+      }
 
       setAiFeedback({
         tone: filled.length > 0 ? "success" : "info",
@@ -460,12 +505,19 @@ export function BookFormModal({
         sources: data.sources,
       });
     } catch (err) {
+      if (controller.signal.aborted && !timedOut) return;
       setAiFeedback({
-        tone: "error",
-        text: `Erro de comunicação com a IA: ${(err as Error).message}`,
+        tone: timedOut ? "warning" : "error",
+        text: timedOut
+          ? "A consulta à IA demorou mais do que o esperado e foi cancelada. Tente novamente."
+          : `Erro de comunicação com a IA: ${(err as Error).message}`,
       });
     } finally {
-      setAiLoading(false);
+      window.clearTimeout(timeoutId);
+      if (aiAbortRef.current === controller) {
+        aiAbortRef.current = null;
+        setAiLoading(false);
+      }
     }
   };
 

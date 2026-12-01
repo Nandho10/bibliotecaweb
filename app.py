@@ -7,7 +7,13 @@ try:
 except ImportError:
     pass
 
-from ai_service import enrich_book_metadata, get_gemini_model, is_ai_configured
+from ai_service import (
+    AiServiceError,
+    enrich_book_metadata,
+    get_candidate_models,
+    get_gemini_model,
+    is_ai_configured,
+)
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DIST_DIR = os.path.join(BASE_DIR, 'dist')
@@ -46,6 +52,7 @@ def ai_status():
     return jsonify({
         'configured': is_ai_configured(),
         'model': get_gemini_model(),
+        'fallback_models': get_candidate_models()[1:],
     })
 
 
@@ -66,6 +73,13 @@ def api_enrich_book():
         return jsonify({'ok': False, 'error': str(err), 'code': 'INVALID_INPUT'}), 400
     except RuntimeError as err:
         return jsonify({'ok': False, 'error': str(err), 'code': 'AI_NOT_CONFIGURED'}), 503
+    except AiServiceError as err:
+        app.logger.warning('Falha controlada na IA (%s / HTTP %s): %s', err.code, err.http_status, err)
+        return jsonify({
+            'ok': False,
+            'error': str(err),
+            'code': err.code,
+        }), err.http_status
     except Exception as err:
         app.logger.exception('Erro ao enriquecer metadados do livro com Gemini')
         return jsonify({
