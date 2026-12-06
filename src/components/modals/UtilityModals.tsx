@@ -468,7 +468,7 @@ export function HerancaDicaModal({
       title={
         <span className="inline-flex items-center gap-2">
           <Lightbulb className="h-5 w-5 text-[var(--accent-gold)]" />
-          Dica Editorial · Fase I
+          Curadoria &amp; Prioridade
         </span>
       }
       subtitle={book ? `${book.title} — ${book.authors}` : ""}
@@ -509,7 +509,10 @@ export function HerancaDicaModal({
               </span>
             )}
           </div>
-          <p className="leading-relaxed text-[var(--ink-secondary)]">{dica.dica}</p>
+          <p className="leading-relaxed text-[var(--ink-secondary)]">
+            {dica.dica ||
+              "Obra integrante da sua fila Top 100 de prioridades de compra. Clique em Personalizar dica para registrar preferências de tradução ou editora."}
+          </p>
           {dica.editoras_sugeridas?.length > 0 && (
             <div className="rounded-xl bg-[var(--bg-canvas)] p-3 text-xs">
               <strong className="text-[var(--ink-primary)]">Editoras sugeridas:</strong>{" "}

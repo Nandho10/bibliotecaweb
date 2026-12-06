@@ -5,6 +5,7 @@ import {
   Filter,
   Hourglass,
   Lightbulb,
+  ListOrdered,
   Sparkles,
 } from "lucide-react";
 import {
@@ -24,6 +25,7 @@ interface HerancaViewProps {
   onMarkAcquired: (book: Book) => void;
   onExportLivroTombo: () => void;
   onOpenHerancaImport: () => void;
+  onOpenPrioritySync: () => void;
 }
 
 export function HerancaView({
@@ -34,6 +36,7 @@ export function HerancaView({
   onMarkAcquired,
   onExportLivroTombo,
   onOpenHerancaImport,
+  onOpenPrioritySync,
 }: HerancaViewProps) {
   const [selectedYear, setSelectedYear] = useState(1);
 
@@ -101,6 +104,14 @@ export function HerancaView({
             >
               <BookMarked className="h-4 w-4" />
               Livro-Tombo (PDF)
+            </button>
+            <button
+              type="button"
+              onClick={onOpenPrioritySync}
+              className="btn-press inline-flex items-center gap-1.5 rounded-xl border border-[var(--accent-gold)]/55 bg-[var(--accent-gold)]/15 px-4 py-2 text-xs font-bold text-[#F5D68B] hover:bg-[var(--accent-gold)]/25 cursor-pointer"
+            >
+              <ListOrdered className="h-4 w-4 text-[var(--accent-gold)]" />
+              Prioridades (Top 100)
             </button>
             <button
               type="button"

@@ -1366,7 +1366,9 @@ export function BookFormModal({
                     className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--ink-primary)] hover:underline cursor-pointer"
                   >
                     <RotateCcw className="h-3 w-3" />
-                    Restaurar padrão Fase I (#{defaultFase1Dica.prioridade})
+                    {defaultFase1Dica.prioridade
+                      ? `Restaurar padrão (#${defaultFase1Dica.prioridade})`
+                      : "Restaurar dica padrão"}
                   </button>
                 )}
               </div>
@@ -1377,11 +1379,25 @@ export function BookFormModal({
                   </label>
                   <input
                     type="number"
+                    min={1}
                     value={form.heranca_prioridade_personalizada}
                     onChange={(e) => setField("heranca_prioridade_personalizada", e.target.value)}
                     placeholder="Ex: 14"
                     className={inputClass}
                   />
+                  {(() => {
+                    const pNum = parseInt(form.heranca_prioridade_personalizada.trim(), 10);
+                    if (Number.isNaN(pNum) || pNum <= 0) return null;
+                    const dup = allBooks.find(
+                      (b) => b.id !== editingBook?.id && b.heranca_prioridade_compra === pNum
+                    );
+                    if (!dup) return null;
+                    return (
+                      <p className="mt-1 text-[11px] font-semibold text-[var(--accent-terracotta)]">
+                        Prioridade #{pNum} já usada em &ldquo;{dup.title}&rdquo;.
+                      </p>
+                    );
+                  })()}
                 </div>
                 <div className="sm:col-span-2">
                   <label className="mb-1 block text-[11px] font-semibold text-[var(--ink-secondary)]">

@@ -1,8 +1,9 @@
 // @ts-nocheck
+import { matchBookToTop100Item } from "./top100Priorities";
+
 /**
- * Biblioteca Herança — Fase I (120 Obras)
- * Ordem de Prioridade de Compra, Dicas Editoriais e Sugestões de Editoras
- * Fonte: "Biblioteca Herança dicas.docx" / Curadoria Familiar
+ * Biblioteca Herança — Dicas Editoriais & Curadoria
+ * As prioridades oficiais (#1 a #100) vêm de top100Priorities.ts (fonte única da verdade).
  */
 
 const HERANCA_FASE1_DICAS = [
@@ -1549,19 +1550,20 @@ function normalizeHerancaText(s) {
 }
 
 /**
- * Busca a dica de curadoria e prioridade de compra para uma obra da Fase I
- * @param {string} title Título da obra
- * @param {string} authors Autor da obra
- * @returns {object|null} Dados da dica ou null
+ * Busca a dica editorial de curadoria para uma obra (sem atribuir prioridade antiga).
  */
-function getHerancaFase1Dica(title, authors) {
+function findEditorialTip(title, authors) {
     if (!title) return null;
     const normT = normalizeHerancaText(title);
     const normA = normalizeHerancaText(authors || '');
 
+    // Proteção específica: Kafka ("A Metamorfose") não deve herdar a dica de Ovídio ("Metamorfoses")
+    const isKafkaMetamorfose = normT === 'ametamorfose' || normA.includes('kafka');
+
     // 1. Correspondência exata normalizada em toda a lista
     for (const item of HERANCA_FASE1_DICAS) {
         const normItemT = normalizeHerancaText(item.titulo);
+        if (normItemT === 'metamorfoses' && isKafkaMetamorfose) continue;
         if (normT === normItemT) return item;
     }
 
@@ -1592,18 +1594,18 @@ function getHerancaFase1Dica(title, authors) {
         const normItemT = normalizeHerancaText(item.titulo);
 
         if (normItemT === 'biblia' && normT.includes('biblia')) return item;
-        
+
         // Dante: A Divina Comédia (Inferno, Purgatório, Paraíso) — evitar colisão com Rimbaud ("Uma Temporada no Inferno")
         if (normItemT === 'inferno') {
             if (normT.includes('temporada') || normA.includes('rimbaud')) continue;
             if (normT === 'inferno' || normT.includes('divinacomedia') || normT.includes('dante') || normA.includes('dante')) return item;
         }
         if (normItemT === 'purgatorio') {
-            if (normT === 'purgatorio' || normT.includes('purgatorio') || normT.includes('divinacomedia') || normA.includes('dante') || normT.includes('dante')) return item;
+            if (normT === 'purgatorio' || normT.includes('purgatorio')) return item;
         }
         if (normItemT === 'paraiso') {
             if (normT.includes('perdido')) continue; // Paraíso Perdido é John Milton
-            if (normT === 'paraiso' || normT.includes('paraiso') || normT.includes('divinacomedia') || normA.includes('dante') || normT.includes('dante')) return item;
+            if (normT === 'paraiso' || normT.includes('paraiso')) return item;
         }
 
         if (normItemT === 'domquixote' && normT.includes('domquixote')) return item;
@@ -1620,14 +1622,52 @@ function getHerancaFase1Dica(title, authors) {
     const sortedByLen = [...HERANCA_FASE1_DICAS].sort((a, b) => b.titulo.length - a.titulo.length);
     for (const item of sortedByLen) {
         const normItemT = normalizeHerancaText(item.titulo);
-        // Proteção específica contra colisão de 'inferno' com Rimbaud
+        // Proteções específicas contra colisões
         if (normItemT === 'inferno' && (normT.includes('temporada') || normA.includes('rimbaud'))) continue;
+        if (normItemT === 'metamorfoses' && isKafkaMetamorfose) continue;
         if (normItemT.length >= 5 && (normT.includes(normItemT) || normItemT.includes(normT))) {
             return item;
         }
     }
 
     return null;
+}
+
+/**
+ * Busca a dica de curadoria e a prioridade oficial (Top 100) para uma obra.
+ * Obras fora do Top 100 mantêm suas dicas editoriais com prioridade = null,
+ * evitando duplicidade de prioridades.
+ * @param {string} title Título da obra
+ * @param {string} authors Autor da obra
+ * @returns {object|null} Dados da dica/prioridade ou null
+ */
+function getHerancaFase1Dica(title, authors) {
+    if (!title) return null;
+    const tip = findEditorialTip(title, authors);
+    const top100 = matchBookToTop100Item({ title, authors });
+
+    if (!tip && !top100) return null;
+
+    const prioridade = top100 ? top100.prioridade : null;
+
+    if (tip) {
+        return {
+            ...tip,
+            prioridade,
+        };
+    }
+
+    return {
+        prioridade,
+        titulo: top100.titulo,
+        autor: top100.autor,
+        grupo: "Top 100 Prioridades de Compra",
+        dica: "",
+        editoras_sugeridas: [],
+        candidato_luxo: false,
+        ja_possui_ou_verificar: false,
+        integral: false,
+    };
 }
 
 /**

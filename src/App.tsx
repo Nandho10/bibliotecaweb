@@ -12,6 +12,7 @@ import { HerancaView } from "./components/views/HerancaView";
 import { BookDetailsModal } from "./components/modals/BookDetailsModal";
 import { BookFormModal } from "./components/modals/BookFormModal";
 import { AiBatchModal } from "./components/modals/AiBatchModal";
+import { PrioritySyncModal } from "./components/modals/PrioritySyncModal";
 import { ReadingJournalModal } from "./components/modals/ReadingJournalModal";
 import {
   BarcodeScannerModal,
@@ -225,6 +226,7 @@ export default function App() {
   const [listsOpen, setListsOpen] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [herancaImportOpen, setHerancaImportOpen] = useState(false);
+  const [prioritySyncOpen, setPrioritySyncOpen] = useState(false);
 
   // Persist shelf view & active filters in URL query string
   useEffect(() => {
@@ -324,7 +326,8 @@ export default function App() {
           scannerOpen ||
           listsOpen ||
           columnsOpen ||
-          herancaImportOpen;
+          herancaImportOpen ||
+          prioritySyncOpen;
         if (!anyModalOpen) {
           e.preventDefault();
           setEditingBook(null);
@@ -349,6 +352,7 @@ export default function App() {
     listsOpen,
     columnsOpen,
     herancaImportOpen,
+    prioritySyncOpen,
   ]);
 
   // Derived unified QuickStatus & FormatFilter from sidebarFilters (single source of truth)
@@ -791,6 +795,9 @@ export default function App() {
                 if (!requireAuth("importar o Plano Herança")) return;
                 setHerancaImportOpen(true);
               }}
+              onOpenPrioritySync={() => {
+                setPrioritySyncOpen(true);
+              }}
             />
 
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
@@ -983,6 +990,9 @@ export default function App() {
               if (!requireAuth("importar o Plano Herança")) return;
               setHerancaImportOpen(true);
             }}
+            onOpenPrioritySync={() => {
+              setPrioritySyncOpen(true);
+            }}
           />
         )}
       </main>
@@ -1085,6 +1095,14 @@ export default function App() {
       <HerancaImportModal
         open={herancaImportOpen}
         onClose={() => setHerancaImportOpen(false)}
+        allBooks={books}
+        isSignedIn={Boolean(user)}
+        onNotify={notify}
+      />
+
+      <PrioritySyncModal
+        open={prioritySyncOpen}
+        onClose={() => setPrioritySyncOpen(false)}
         allBooks={books}
         isSignedIn={Boolean(user)}
         onNotify={notify}

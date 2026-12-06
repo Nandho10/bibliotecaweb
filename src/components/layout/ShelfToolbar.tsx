@@ -14,6 +14,7 @@ import {
   Hourglass,
   Layers,
   LayoutList,
+  ListOrdered,
   LogIn,
   MoreVertical,
   Plus,
@@ -71,6 +72,7 @@ interface ShelfToolbarProps {
   onSyncDefaultCSV: () => void;
   onUploadCSVFile: (file: File) => void;
   onOpenHerancaImport: () => void;
+  onOpenPrioritySync: () => void;
 }
 
 export function ShelfToolbar({
@@ -108,6 +110,7 @@ export function ShelfToolbar({
   onSyncDefaultCSV,
   onUploadCSVFile,
   onOpenHerancaImport,
+  onOpenPrioritySync,
 }: ShelfToolbarProps) {
   const csvInputRef = useRef<HTMLInputElement>(null);
 
@@ -119,8 +122,8 @@ export function ShelfToolbar({
           #4
         </span>
         <span>
-          <strong>Prioridade de compra</strong> na Fase I do Plano Herança 35 Anos. Clique no selo
-          para ver a dica editorial.
+          <strong>Prioridade de compra</strong> na sua lista Top 100 (#1–#100). Clique no selo
+          para ver detalhes e dica editorial.
         </span>
       </div>
       <div className="flex items-start gap-2">
@@ -291,6 +294,25 @@ export function ShelfToolbar({
             </div>
           </button>
           <div className="my-1 border-t border-[var(--border-hairline)]" />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              close();
+              onOpenPrioritySync();
+            }}
+            className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--accent-gold-soft)] cursor-pointer"
+          >
+            <ListOrdered className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-gold)]" />
+            <div>
+              <div className="font-semibold text-[var(--accent-gold)]">
+                Atualizar Prioridades (Top 100)
+              </div>
+              <div className="text-[11px] text-[var(--ink-muted)]">
+                Sincroniza em lote a lista #1–#100 sem duplicidades
+              </div>
+            </div>
+          </button>
           <button
             type="button"
             role="menuitem"
@@ -512,7 +534,7 @@ export function ShelfToolbar({
                 <option value="ano_leitura">Ano de Leitura (Recentes)</option>
               </optgroup>
               <optgroup label="Plano Herança">
-                <option value="prioridade_compra">Prioridade de Compra (Fase I: 1–120)</option>
+                <option value="prioridade_compra">Prioridade de Compra (Top 100: 1–100)</option>
                 <option value="heranca_ordem">Ordem do Plano Herança (1º–35º Ano)</option>
               </optgroup>
               <optgroup label="Catálogo">
