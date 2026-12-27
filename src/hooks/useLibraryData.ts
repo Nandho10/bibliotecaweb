@@ -21,6 +21,70 @@ import { normalizeCountryName, PRELOADED_BOOK_PAIS } from "../data/paises";
 import { resolveBookHerancaDica } from "../data/herancaDicas";
 import type { Book, DropdownLists, HerancaDicaInfo, ReadingSession, ToastMessage } from "../types/book";
 
+function normalizeMatchText(s: string): string {
+  return s
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Ensures each Top-100 purchase priority number (#1–#100) appears on at most
+ * one canonical edition in the catalog (e.g., prevents two collector editions
+ * of "Drácula" from both showing #23), while keeping editorial tips intact.
+ */
+function deduplicateComputedPriorities(list: Book[]): void {
+  const byPrio = new Map<number, Book[]>();
+  for (const book of list) {
+    const p = book.heranca_prioridade_compra;
+    if (typeof p === "number" && p > 0) {
+      const bucket = byPrio.get(p);
+      if (bucket) bucket.push(book);
+      else byPrio.set(p, [book]);
+    }
+  }
+
+  for (const [prio, candidates] of byPrio.entries()) {
+    if (candidates.length <= 1) continue;
+
+    const scoreCandidate = (b: Book): number => {
+      let score = 0;
+      const customRaw = String(b.heranca_prioridade_personalizada ?? "").trim();
+      if (customRaw && parseInt(customRaw, 10) === prio) score += 1000;
+      if (b.heranca_fase || b.heranca_ano || b.heranca_papel) score += 250;
+      const tipTitle = b.heranca_dica_info?.titulo || "";
+      if (tipTitle && normalizeMatchText(b.title) === normalizeMatchText(tipTitle)) score += 120;
+      if ((b.aquisicao || "").trim().toLowerCase() === "desejo") score += 40;
+      if (b.cover_url) score += 12;
+      if (b.synopsis) score += 10;
+      if (b.pages) score += 8;
+      if (b.isbn) score += 6;
+      return score;
+    };
+
+    candidates.sort((a, b) => {
+      const diff = scoreCandidate(b) - scoreCandidate(a);
+      if (diff !== 0) return diff;
+      // Stable tiebreaker: newer / primary entry first
+      return extractTimestampMs(b.addedAt) - extractTimestampMs(a.addedAt);
+    });
+
+    for (let i = 1; i < candidates.length; i++) {
+      const secondary = candidates[i];
+      secondary.heranca_prioridade_compra = null;
+      if (secondary.heranca_dica_info) {
+        secondary.heranca_dica_info = {
+          ...secondary.heranca_dica_info,
+          prioridade: null,
+        };
+      }
+    }
+  }
+}
+
 function extractTimestampMs(val: unknown): number {
   if (!val) return 0;
   if (typeof val === "object" && val !== null) {
@@ -216,6 +280,7 @@ export function useLibraryData() {
           list.push(bookObj);
         });
 
+        deduplicateComputedPriorities(list);
         list.sort((a, b) => extractTimestampMs(b.addedAt) - extractTimestampMs(a.addedAt));
         setBooks(list);
         setLoading(false);

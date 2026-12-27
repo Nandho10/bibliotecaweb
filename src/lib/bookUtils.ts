@@ -379,3 +379,105 @@ export function formatCurrencyBRL(value: number | string | undefined | null): st
   if (Number.isNaN(num)) return "";
   return num.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 }
+
+const GENRE_SHORT_MAP: Record<string, string> = {
+  "literatura de ficção científica": "Ficção Científica",
+  "literatura de ficcao cientifica": "Ficção Científica",
+  "literatura de terror / gótica": "Terror & Gótico",
+  "literatura de terror / gotica": "Terror & Gótico",
+  "literatura policial / de mistério": "Policial & Mistério",
+  "literatura policial / de misterio": "Policial & Mistério",
+  "literatura didática / moralizante (fábulas)": "Fábulas & Moral",
+  "literatura didatica / moralizante (fabulas)": "Fábulas & Moral",
+  "literatura infantojuvenil": "Infantojuvenil",
+  "infanto juvenil": "Infantojuvenil",
+  "infanto-juvenil": "Infantojuvenil",
+  "literatura fantástica": "Fantasia",
+  "literatura fantastica": "Fantasia",
+  "literatura histórica": "Histórica",
+  "literatura historica": "Histórica",
+  "literatura regionalista": "Regionalista",
+  "literatura de viagem": "Viagem",
+  "literatura engajada (de combate)": "Engajada",
+  "literatura confessional / autoficção": "Autoficção",
+  "literatura confessional / autoficcao": "Autoficção",
+  "literatura de testemunho": "Testemunho",
+  "literatura marginal / periférica": "Marginal",
+  "literatura marginal / periferica": "Marginal",
+  "teatro & drama (tragédia/comédia)": "Teatro & Drama",
+  "poesia (lírico)": "Poesia",
+  "acadêmico & ciências humanas": "Ciências Humanas",
+};
+
+const PT_LOWER_WORDS = new Set(["de", "do", "da", "dos", "das", "e", "em", "a", "o", "as", "os", "para", "com", "por"]);
+const PRESERVED_ACRONYMS = new Set(["HQ", "HQS", "RPG", "IA", "SCI-FI", "YA"]);
+
+function toEditorialTitleCase(input: string): string {
+  return input
+    .split(/(\s+|\/|-)/)
+    .map((token, idx) => {
+      if (!token.trim() || token === "/" || token === "-") return token;
+      const upper = token.toUpperCase();
+      if (PRESERVED_ACRONYMS.has(upper)) return upper === "HQS" ? "HQs" : upper;
+      const lower = token.toLocaleLowerCase("pt-BR");
+      if (idx > 0 && PT_LOWER_WORDS.has(lower)) return lower;
+      return lower.charAt(0).toLocaleUpperCase("pt-BR") + lower.slice(1);
+    })
+    .join("");
+}
+
+/**
+ * Pure display formatter for book genres (normalizes ALL-CAPS and shortens
+ * verbose canonical labels without mutating stored Firestore data).
+ */
+export function formatDisplayGenre(raw: string | undefined | null): string {
+  const clean = String(raw || "").trim().replace(/\s+/g, " ");
+  if (!clean) return "";
+
+  const mapped = GENRE_SHORT_MAP[clean.toLocaleLowerCase("pt-BR")];
+  if (mapped) return mapped;
+
+  // Detect ALL-CAPS strings (e.g. "BIOGRAFIA", "TRUE CRIME", "CLÁSSICOS")
+  const letters = clean.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ]/g, "");
+  const isAllCaps = letters.length >= 3 && letters === letters.toLocaleUpperCase("pt-BR");
+  if (isAllCaps) {
+    return toEditorialTitleCase(clean);
+  }
+  return clean;
+}
+
+/**
+ * Pure display formatter for publisher / imprint names (strips noisy legal
+ * suffixes like "ENTRETENIMENTO LTDA ME" and normalizes ALL-CAPS strings).
+ */
+export function formatDisplayPublisher(raw: string | undefined | null): string {
+  let clean = String(raw || "").trim().replace(/\s+/g, " ");
+  if (!clean) return "";
+
+  const letters = clean.replace(/[^A-Za-zÀ-ÖØ-öø-ÿ]/g, "");
+  const isAllCaps = letters.length >= 4 && letters === letters.toLocaleUpperCase("pt-BR");
+
+  // Strip trailing corporate legal jargon
+  clean = clean
+    .replace(/\b(ENTRETENIMENTO|COM[ÉE]RCIO\s+DE\s+LIVROS|DISTRIBUIDORA|E\s+PARTICIPA[ÇC][ÕO]ES)\b/gi, "")
+    .replace(/\b(LTDA\.?|EIRELI|EPP|ME|S\/A|S\.A\.?)\b/gi, "")
+    .replace(/[\s,\-–—]+$/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+
+  if (!clean) return String(raw || "").trim();
+  if (isAllCaps) {
+    return toEditorialTitleCase(clean);
+  }
+  return clean;
+}
+
+/**
+ * Strips markdown tokens & collapses whitespace for crisp 2-line card excerpts.
+ */
+export function cleanDisplaySynopsis(raw: string | undefined | null): string {
+  return String(raw || "")
+    .replace(/[*_`#>]+/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}

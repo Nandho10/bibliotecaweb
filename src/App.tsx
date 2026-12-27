@@ -236,6 +236,11 @@ export default function App() {
     [books]
   );
 
+  const currentlyReadingBooks = useMemo(
+    () => books.filter((b) => b.status === "Lendo"),
+    [books]
+  );
+
   // Persist shelf view & active filters in URL query string
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -747,9 +752,9 @@ export default function App() {
         onLogout={() => void handleLogout()}
       />
 
-      <main className="mx-auto max-w-[1760px] px-3 py-3 pb-20 sm:px-5 sm:py-4 md:pb-6">
+      <main className="mx-auto max-w-[1760px] px-3 py-4 pb-20 sm:px-6 sm:py-5 md:pb-8">
         {isShelfView ? (
-          <div className="space-y-3">
+          <div className="space-y-4">
             <ShelfToolbar
               quickStatus={quickStatus}
               onQuickStatusChange={handleQuickStatusChange}
@@ -840,7 +845,7 @@ export default function App() {
                         type="button"
                         onClick={chip.onRemove}
                         aria-label={`Remover filtro ${chip.label}`}
-                        className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-gold)]/50 bg-[var(--accent-gold-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent-terracotta)] cursor-pointer"
+                        className="chip-enter btn-press inline-flex items-center gap-1 rounded-full border border-[var(--accent-gold)]/45 bg-[var(--accent-gold-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent-terracotta)] cursor-pointer"
                       >
                         <span>{chip.label}</span>
                         <X className="h-3 w-3 text-[var(--ink-muted)]" />
@@ -849,7 +854,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={handleClearAllFilters}
-                      className="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--accent-terracotta)] hover:bg-[var(--accent-terracotta-soft)] cursor-pointer"
+                      className="chip-enter btn-press inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold text-[var(--accent-terracotta)] hover:bg-[var(--accent-terracotta-soft)] cursor-pointer"
                     >
                       <RotateCcw className="h-3 w-3" />
                       <span>Limpar todos</span>
@@ -858,17 +863,25 @@ export default function App() {
                 )}
 
                 {loading ? (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+                  <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
                     {Array.from({ length: 8 }).map((_, i) => (
                       <div
                         key={i}
-                        className="flex h-40 animate-pulse overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                        className="flex h-[154px] animate-pulse overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-[var(--shadow-card)]"
                       >
-                        <div className="w-24 bg-[var(--bg-subtle)]" />
-                        <div className="flex-1 space-y-3 p-3.5">
-                          <div className="h-3 w-1/3 rounded bg-[var(--bg-subtle)]" />
-                          <div className="h-4 w-3/4 rounded bg-[var(--bg-subtle)]" />
-                          <div className="h-3 w-1/2 rounded bg-[var(--bg-subtle)]" />
+                        <div className="flex w-[104px] shrink-0 items-center justify-center bg-[var(--bg-cover-stage)] p-2.5">
+                          <div className="aspect-[2/3] w-full rounded-[6px] bg-[var(--bg-subtle)]" />
+                        </div>
+                        <div className="flex flex-1 flex-col justify-between p-3.5">
+                          <div className="space-y-2">
+                            <div className="h-4 w-4/5 rounded bg-[var(--bg-subtle)]" />
+                            <div className="h-3 w-1/2 rounded bg-[var(--bg-subtle)]" />
+                            <div className="h-2.5 w-1/3 rounded bg-[var(--bg-subtle)]" />
+                          </div>
+                          <div className="space-y-1.5">
+                            <div className="h-2.5 w-full rounded bg-[var(--bg-subtle)]" />
+                            <div className="h-2.5 w-2/3 rounded bg-[var(--bg-subtle)]" />
+                          </div>
                         </div>
                       </div>
                     ))}
@@ -876,12 +889,15 @@ export default function App() {
                 ) : currentView === "cards" ? (
                   <CardsView
                     books={filteredBooks}
+                    currentlyReadingBooks={currentlyReadingBooks}
                     groupBy={groupBy}
                     collapsedGroups={collapsedGroups}
                     sidebarOpen={desktopFiltersOpen}
                     isSignedIn={Boolean(user)}
                     hasActiveFilters={activeChips.length > 0}
+                    isSearching={Boolean(searchQuery.trim())}
                     onClearFilters={handleClearAllFilters}
+                    onFilterReading={() => handleQuickStatusChange("lendo")}
                     onToggleGroup={(k) =>
                       setCollapsedGroups((prev) => {
                         const next = new Set(prev);

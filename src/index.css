@@ -3,64 +3,74 @@
 :root,
 [data-theme="light"] {
   color-scheme: light;
-  --bg-canvas: #f6f3ec;
-  --bg-surface: #fdfcf9;
-  --bg-subtle: #efeae0;
+  --bg-canvas: #f5f4f0;
+  --bg-surface: #ffffff;
+  --bg-subtle: #eceae3;
   --bg-elevated: #ffffff;
-  --ink-primary: #181c20;
-  --ink-secondary: #374048;
-  --ink-muted: #555d65;
-  --ink-faint: #636b73;
-  --border-hairline: #e3ddd1;
-  --border-strong: #cfc6b6;
-  --accent-pine: #1e5b4c;
-  --accent-pine-hover: #17483c;
-  --accent-pine-soft: rgba(30, 91, 76, 0.1);
-  --accent-gold: #b48428;
-  --accent-gold-hover: #966c1d;
-  --accent-gold-soft: rgba(180, 132, 40, 0.12);
-  --accent-slate: #273a4d;
-  --accent-terracotta: #b84a39;
-  --accent-terracotta-soft: rgba(184, 74, 57, 0.1);
-  --shadow-card: 0 2px 12px rgba(24, 28, 32, 0.045), 0 1px 2px rgba(24, 28, 32, 0.03);
-  --shadow-card-hover: 0 10px 28px rgba(24, 28, 32, 0.09), 0 2px 6px rgba(24, 28, 32, 0.04);
-  --shadow-book: -3px 0 5px rgba(0, 0, 0, 0.12), 4px 8px 18px rgba(20, 24, 30, 0.18);
-  --shadow-book-hover: -4px 0 7px rgba(0, 0, 0, 0.16), 7px 14px 26px rgba(20, 24, 30, 0.24);
+  --bg-glass: rgba(245, 244, 240, 0.9);
+  --bg-cover-stage: #f0eee8;
+  --ink-primary: #14171a;
+  --ink-secondary: #373f47;
+  --ink-muted: #586069;
+  --ink-faint: #616972;
+  --border-hairline: rgba(20, 23, 26, 0.085);
+  --border-strong: rgba(20, 23, 26, 0.17);
+  --border-specular: rgba(255, 255, 255, 0.85);
+  --accent-pine: #195d4c;
+  --accent-pine-hover: #134a3c;
+  --accent-pine-soft: rgba(25, 93, 76, 0.1);
+  --accent-gold: #a87920;
+  --accent-gold-hover: #8d6418;
+  --accent-gold-soft: rgba(168, 121, 32, 0.11);
+  --accent-slate: #2c435a;
+  --accent-terracotta: #b84434;
+  --accent-terracotta-soft: rgba(184, 68, 52, 0.1);
+  --shadow-card: 0 1px 2px rgba(20, 23, 26, 0.04), 0 4px 14px -2px rgba(20, 23, 26, 0.04);
+  --shadow-card-hover: 0 3px 8px rgba(20, 23, 26, 0.06), 0 14px 30px -6px rgba(20, 23, 26, 0.11);
+  --shadow-book: -2px 2px 5px rgba(15, 20, 25, 0.14), 4px 8px 16px -2px rgba(15, 20, 25, 0.22);
+  --shadow-book-hover: -3px 3px 7px rgba(15, 20, 25, 0.18), 7px 14px 24px -3px rgba(15, 20, 25, 0.28);
+  --shadow-header-scrolled: 0 8px 24px -12px rgba(20, 23, 26, 0.14);
 }
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg-canvas: #111315;
-  --bg-surface: #181b1f;
-  --bg-subtle: #21252b;
-  --bg-elevated: #232830;
-  --ink-primary: #f2efe9;
-  --ink-secondary: #cfd4da;
-  --ink-muted: #9aa2ac;
-  --ink-faint: #8b949e;
-  --border-hairline: #2c323b;
-  --border-strong: #3d4551;
-  --accent-pine: #2e8b74;
-  --accent-pine-hover: #38a086;
-  --accent-pine-soft: rgba(46, 139, 116, 0.18);
-  --accent-gold: #d9aa4a;
-  --accent-gold-hover: #e5bd67;
-  --accent-gold-soft: rgba(217, 170, 74, 0.16);
-  --accent-slate: #6f94b8;
-  --accent-terracotta: #d96b59;
-  --accent-terracotta-soft: rgba(217, 107, 89, 0.16);
-  --shadow-card: 0 4px 20px rgba(0, 0, 0, 0.35);
-  --shadow-card-hover: 0 14px 32px rgba(0, 0, 0, 0.55);
-  --shadow-book: -3px 0 6px rgba(0, 0, 0, 0.45), 6px 10px 22px rgba(0, 0, 0, 0.6);
-  --shadow-book-hover: -4px 0 8px rgba(0, 0, 0, 0.55), 8px 16px 30px rgba(0, 0, 0, 0.75);
+  --bg-canvas: #0b0d10;
+  --bg-surface: #13161b;
+  --bg-subtle: #1b1f27;
+  --bg-elevated: #1e232c;
+  --bg-glass: rgba(11, 13, 16, 0.88);
+  --bg-cover-stage: #181c23;
+  --ink-primary: #f3f2ee;
+  --ink-secondary: #ccd2da;
+  --ink-muted: #929aa6;
+  --ink-faint: #848d9a;
+  --border-hairline: rgba(255, 255, 255, 0.075);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --border-specular: rgba(255, 255, 255, 0.085);
+  --accent-pine: #34a085;
+  --accent-pine-hover: #3eb597;
+  --accent-pine-soft: rgba(52, 160, 133, 0.16);
+  --accent-gold: #e0b354;
+  --accent-gold-hover: #ecc46e;
+  --accent-gold-soft: rgba(224, 179, 84, 0.15);
+  --accent-slate: #7ea3c7;
+  --accent-terracotta: #e0705e;
+  --accent-terracotta-soft: rgba(224, 112, 94, 0.16);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.45), 0 8px 24px -6px rgba(0, 0, 0, 0.42);
+  --shadow-card-hover: 0 4px 12px rgba(0, 0, 0, 0.55), 0 18px 38px -8px rgba(0, 0, 0, 0.68);
+  --shadow-book: -2px 2px 6px rgba(0, 0, 0, 0.48), 5px 10px 20px -2px rgba(0, 0, 0, 0.65);
+  --shadow-book-hover: -3px 3px 8px rgba(0, 0, 0, 0.58), 8px 16px 28px -3px rgba(0, 0, 0, 0.78);
+  --shadow-header-scrolled: 0 10px 30px -10px rgba(0, 0, 0, 0.65);
 }
 
 @layer base {
   html {
     background-color: var(--bg-canvas);
     color: var(--ink-primary);
-    font-family: "Source Sans 3", system-ui, -apple-system, sans-serif;
+    font-family: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
 
   body {
@@ -68,15 +78,20 @@
     min-height: 100vh;
     background-color: var(--bg-canvas);
     color: var(--ink-primary);
-    transition: background-color var(--duration-fast) var(--ease-smooth-out),
-      color var(--duration-fast) var(--ease-smooth-out);
+    transition: background-color 220ms var(--ease-out),
+      color 220ms var(--ease-out);
   }
 
   h1,
   h2,
   h3,
   .font-serif-editorial {
-    font-family: "Playfair Display", Georgia, serif;
+    font-family: "Newsreader", Georgia, serif;
+    font-optical-sizing: auto;
+  }
+
+  a {
+    text-underline-offset: 0.18em;
   }
 
   ::selection {
@@ -108,36 +123,155 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Editorial book card hover lift (2px, no tilt) */
+.font-mono-tech {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Apple-grade translucent floating header */
+.header-glass {
+  background-color: var(--bg-glass);
+  backdrop-filter: blur(22px) saturate(185%);
+  -webkit-backdrop-filter: blur(22px) saturate(185%);
+  transition: box-shadow 180ms var(--ease-out), border-color 180ms var(--ease-out),
+    background-color 220ms var(--ease-out);
+}
+
+.header-glass[data-scrolled="true"] {
+  box-shadow: var(--shadow-header-scrolled);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .header-glass {
+    background-color: var(--bg-surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+/* Editorial-Tech Bento Book Card */
 .book-card-surface {
+  position: relative;
   background-color: var(--bg-surface);
   border: 1px solid var(--border-hairline);
-  box-shadow: var(--shadow-card);
-  transition: transform var(--duration-fast) var(--ease-smooth-out),
-    box-shadow var(--duration-fast) var(--ease-smooth-out),
-    border-color var(--duration-quick) var(--ease-smooth-out);
+  box-shadow: inset 0 1px 0 var(--border-specular), var(--shadow-card);
+  transition: transform 200ms var(--ease-out),
+    box-shadow 200ms var(--ease-out),
+    border-color 160ms var(--ease-out);
 }
-.book-card-surface:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-card-hover);
-  border-color: var(--border-strong);
+
+.book-card-surface:focus-within {
+  z-index: 20;
+}
+
+.book-card-surface .book-stage-cover {
+  box-shadow: var(--shadow-book);
+  transition: transform 220ms var(--ease-out), box-shadow 220ms var(--ease-out);
+}
+
+.book-card-surface .book-stage-aura {
+  opacity: 0.08;
+  transition: opacity 240ms var(--ease-out), transform 260ms var(--ease-out);
+}
+
+[data-theme="dark"] .book-card-surface .book-stage-aura {
+  opacity: 0.16;
+}
+
+.book-card-surface .card-actions-dock {
+  opacity: 1;
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .book-card-surface:hover {
+    z-index: 10;
+    transform: translateY(-2px);
+    box-shadow: inset 0 1px 0 var(--border-specular), var(--shadow-card-hover);
+    border-color: var(--border-strong);
+  }
+
+  .book-card-surface:hover .book-stage-cover {
+    transform: translateY(-1px) scale(1.03);
+    box-shadow: var(--shadow-book-hover);
+  }
+
+  .book-card-surface:hover .book-stage-aura {
+    opacity: 0.16;
+    transform: scale(1.22);
+  }
+
+  [data-theme="dark"] .book-card-surface:hover .book-stage-aura {
+    opacity: 0.26;
+  }
+
+  .book-card-surface .card-actions-dock {
+    opacity: 0.56;
+    transform: translateY(1px);
+  }
+
+  .book-card-surface:hover .card-actions-dock,
+  .book-card-surface:focus-within .card-actions-dock {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.book-card-surface:has(> button:active),
+.book-card-surface.card-pressable:active {
+  transform: scale(0.992);
+  transition-duration: 100ms;
+}
+
+/* First-fold non-uniform card entrance (capped at 12 cards; never blocks clicks) */
+@keyframes card-bento-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.card-enter {
+  animation: card-bento-in 200ms var(--ease-out) backwards;
+}
+
+/* Smooth filter chip entrance via @starting-style */
+.chip-enter {
+  opacity: 1;
+  transform: scale(1);
+  transition: opacity 160ms var(--ease-out), transform 160ms var(--ease-out),
+    border-color 140ms var(--ease-out);
+}
+
+@starting-style {
+  .chip-enter {
+    opacity: 0;
+    transform: scale(0.95);
+  }
 }
 
 /* Cover gallery item */
 .book-cover-tile {
   box-shadow: var(--shadow-book);
-  transition: transform var(--duration-fast) var(--ease-smooth-out),
-    box-shadow var(--duration-fast) var(--ease-smooth-out);
-}
-.book-cover-tile:hover {
-  transform: translateY(-4px);
-  box-shadow: var(--shadow-book-hover);
+  transition: transform 220ms var(--ease-out),
+    box-shadow 220ms var(--ease-out);
 }
 .book-cover-tile img {
-  transition: transform var(--duration-slow) var(--ease-smooth-out);
+  transition: transform 320ms var(--ease-out);
 }
-.book-cover-tile:hover img {
-  transform: scale(1.03);
+
+@media (hover: hover) and (pointer: fine) {
+  .book-cover-tile:hover {
+    transform: translateY(-4px);
+    box-shadow: var(--shadow-book-hover);
+  }
+  .book-cover-tile:hover img {
+    transform: scale(1.03);
+  }
 }
 
 /* Physical spine crease on book covers */
@@ -185,20 +319,27 @@
 .folio-cover.theme-slate    { --cov-bg-1: #2a3644; --cov-bg-2: #111820; --cov-gold: #e0bb70; }
 .folio-cover.theme-olive    { --cov-bg-1: #394024; --cov-bg-2: #191d0e; --cov-gold: #e2c47c; }
 
-/* Subtle interactive press */
+/* Tactile button press */
 .btn-press {
-  transition: transform var(--duration-micro) var(--ease-smooth-out),
-    background-color var(--duration-quick) var(--ease-smooth-out),
-    border-color var(--duration-quick) var(--ease-smooth-out),
-    color var(--duration-quick) var(--ease-smooth-out);
+  transition: transform 120ms var(--ease-out),
+    background-color 150ms var(--ease-out),
+    border-color 150ms var(--ease-out),
+    color 150ms var(--ease-out),
+    box-shadow 150ms var(--ease-out);
 }
 .btn-press:active:not(:disabled) {
-  transform: scale(var(--scale-small));
+  transform: scale(0.97);
 }
 
-/* Progress bar fill */
+/* Compositor-only GPU progress bar fill */
+.progress-fill-gpu {
+  transform-origin: left center;
+  transition: transform 260ms var(--ease-out);
+}
+
+/* Legacy progress fill fallback (kept for other views) */
 .progress-fill {
-  transition: width var(--duration-medium) var(--ease-smooth-out);
+  transition: width var(--duration-medium) var(--ease-out);
 }
 
 /* Custom thin scrollbars */
@@ -214,13 +355,31 @@
   border-radius: 999px;
 }
 
+/* Reduced motion: gentler opacity/color feedback, zero vestibular displacement */
 @media (prefers-reduced-motion: reduce) {
-  body,
+  .card-enter {
+    animation: reduced-fade-in 160ms ease backwards;
+  }
+
+  @keyframes reduced-fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
   .book-card-surface,
+  .book-card-surface .book-stage-cover,
+  .book-card-surface .book-stage-aura,
+  .book-card-surface .card-actions-dock,
   .book-cover-tile,
   .book-cover-tile img,
   .btn-press,
-  .progress-fill {
-    transition: none !important;
+  .chip-enter,
+  .progress-fill-gpu {
+    transform: none !important;
+    transition: opacity 160ms ease, background-color 160ms ease, border-color 160ms ease, color 160ms ease !important;
   }
 }

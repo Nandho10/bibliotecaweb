@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   BarChart3,
   BookOpen,
@@ -42,6 +43,18 @@ export function TopHeader({
   onLogin,
   onLogout,
 }: TopHeaderProps) {
+  const [scrolled, setScrolled] = useState(false);
+
+  useEffect(() => {
+    const onScroll = () => {
+      const next = window.scrollY > 8;
+      setScrolled((prev) => (prev === next ? prev : next));
+    };
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => window.removeEventListener("scroll", onScroll);
+  }, []);
+
   const activePrimary: PrimarySection =
     currentView === "stats" || currentView === "insights" || currentView === "heranca"
       ? currentView
@@ -57,10 +70,10 @@ export function TopHeader({
   };
 
   const countLabel = loading
-    ? "Carregando..."
+    ? "..."
     : filteredCount === totalCount
-      ? `${totalCount} obras`
-      : `${filteredCount} de ${totalCount}`;
+      ? `${totalCount}`
+      : `${filteredCount}/${totalCount}`;
 
   const mobileNavItems: Array<{ value: PrimarySection; label: string; icon: typeof BookOpen }> = [
     { value: "shelf", label: "Estante", icon: BookOpen },
@@ -71,24 +84,29 @@ export function TopHeader({
 
   return (
     <>
-      <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 backdrop-blur-md">
-        <div className="mx-auto flex max-w-[1760px] items-center justify-between gap-2 px-3 py-2 sm:gap-3 sm:px-5 sm:py-2.5">
+      <header
+        data-scrolled={scrolled}
+        className={`header-glass sticky top-0 z-30 border-b ${
+          scrolled ? "border-[var(--border-hairline)]" : "border-transparent"
+        }`}
+      >
+        <div className="mx-auto flex max-w-[1760px] items-center justify-between gap-3 px-3 py-2.5 sm:px-6 sm:py-3">
           {/* Brand */}
           <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
               onClick={() => onSelectSection("cards")}
-              className="flex min-w-0 items-center gap-2.5 text-left cursor-pointer group"
+              className="group flex min-w-0 items-center gap-2.5 text-left cursor-pointer rounded-xl"
             >
-              <span className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--accent-gold)]/45 bg-[#181C20] text-[var(--accent-gold)] shadow-sm transition-transform duration-200 group-hover:scale-[1.03]">
-                <BookOpen className="h-4 w-4 sm:h-5 sm:w-5" />
+              <span className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#14171A] text-[var(--accent-gold)] shadow-[0_2px_10px_rgba(15,20,25,0.18)] transition-transform duration-200 group-hover:scale-[1.03]">
+                <BookOpen className="h-4 w-4 sm:h-[18px] sm:w-[18px]" strokeWidth={1.85} />
               </span>
               <div className="min-w-0">
-                <h1 className="font-serif-editorial truncate text-base font-bold leading-none tracking-tight text-[var(--ink-primary)] sm:text-xl">
+                <h1 className="font-serif-editorial truncate text-[17px] sm:text-[21px] font-semibold leading-none tracking-[-0.025em] text-[var(--ink-primary)]">
                   Minha Biblioteca
                 </h1>
-                <div className="mt-0.5 hidden truncate text-[10px] font-bold uppercase tracking-[0.14em] text-[var(--accent-gold)] sm:block">
-                  Acervo &amp; Herança Familiar
+                <div className="mt-1 hidden truncate text-[11px] font-medium leading-none text-[var(--ink-muted)] sm:block">
+                  Acervo Pessoal &amp; Herança Familiar
                 </div>
               </div>
             </button>
@@ -147,14 +165,26 @@ export function TopHeader({
 
           {/* Right Controls */}
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-            <span className="tabular-nums hidden rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-1 text-xs font-semibold text-[var(--ink-muted)] sm:inline-flex">
-              {countLabel}
+            <span
+              title={
+                loading
+                  ? "Carregando acervo"
+                  : filteredCount === totalCount
+                    ? `${totalCount} obras no acervo`
+                    : `${filteredCount} de ${totalCount} obras exibidas`
+              }
+              className="hidden items-center gap-1.5 rounded-full bg-[var(--bg-subtle)]/85 px-3 py-1.5 text-[11px] font-medium text-[var(--ink-muted)] sm:inline-flex"
+            >
+              <span className="font-mono-tech font-semibold text-[var(--ink-primary)]">
+                {countLabel}
+              </span>
+              <span>{loading ? "" : "obras"}</span>
             </span>
 
             {!user && (
               <span
                 title="Você está navegando em modo de leitura. Entre com sua conta Google para editar o acervo."
-                className="hidden items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] font-semibold text-[var(--ink-muted)] xl:inline-flex"
+                className="hidden items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--ink-muted)] xl:inline-flex"
               >
                 <Eye className="h-3 w-3 text-[var(--ink-faint)]" />
                 <span>Leitura</span>
@@ -166,7 +196,7 @@ export function TopHeader({
               onClick={onToggleTheme}
               title={theme === "dark" ? "Mudar para tema claro" : "Mudar para tema escuro"}
               aria-label={theme === "dark" ? "Mudar para tema claro" : "Mudar para tema escuro"}
-              className="btn-press inline-flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] cursor-pointer"
+              className="btn-press inline-flex h-9 w-9 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)]/80 text-[var(--ink-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--ink-primary)] cursor-pointer"
             >
               {theme === "dark" ? (
                 <Sun className="h-4 w-4 text-[var(--accent-gold)]" />
@@ -185,13 +215,13 @@ export function TopHeader({
                     aria-expanded={open}
                     aria-haspopup="menu"
                     onClick={toggle}
-                    className="btn-press inline-flex h-9 items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-subtle)] pl-1.5 pr-2.5 sm:pr-3 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--border-strong)] cursor-pointer"
+                    className="btn-press inline-flex h-9 items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)]/80 pl-1.5 pr-2.5 sm:pr-3 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--border-strong)] cursor-pointer"
                   >
                     {user.photoURL ? (
                       <img
                         src={user.photoURL}
                         alt={user.displayName || "Usuário"}
-                        className="h-6 w-6 rounded-full object-cover"
+                        className="h-6 w-6 rounded-full object-cover ring-1 ring-[var(--border-hairline)]"
                       />
                     ) : (
                       <UserIcon className="h-4 w-4 text-[var(--ink-muted)]" />
@@ -240,10 +270,10 @@ export function TopHeader({
         </div>
       </header>
 
-      {/* Mobile Bottom Navigation Bar — keeps sticky header compact & sections within thumb reach */}
+      {/* Mobile Bottom Navigation Bar — translucent floating chrome */}
       <nav
         aria-label="Navegação principal mobile"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)]/96 backdrop-blur-md md:hidden"
+        className="header-glass fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-hairline)] md:hidden"
       >
         <div className="grid grid-cols-4 px-1 py-1">
           {mobileNavItems.map(({ value, label, icon: Icon }) => {
@@ -254,7 +284,7 @@ export function TopHeader({
                 type="button"
                 aria-current={active ? "page" : undefined}
                 onClick={() => handlePrimaryChange(value)}
-                className={`flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                className={`btn-press flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-semibold cursor-pointer ${
                   active
                     ? "bg-[var(--accent-pine-soft)] text-[var(--accent-pine)]"
                     : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
