@@ -395,6 +395,9 @@ export default function App() {
     }));
   };
 
+  const handleCloseScanner = useCallback(() => setScannerOpen(false), []);
+  const handleDetectedIsbn = useCallback((isbn: string) => setScannedIsbn(isbn), []);
+
   const handleClearAllFilters = useCallback(() => {
     setSidebarFilters(EMPTY_SIDEBAR);
     setSearchQuery("");
@@ -1073,8 +1076,8 @@ export default function App() {
 
       <BarcodeScannerModal
         open={scannerOpen}
-        onClose={() => setScannerOpen(false)}
-        onDetected={(isbn) => setScannedIsbn(isbn)}
+        onClose={handleCloseScanner}
+        onDetected={handleDetectedIsbn}
       />
 
       <ListsManagerModal

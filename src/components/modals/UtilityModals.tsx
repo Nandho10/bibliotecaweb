@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { collection, doc, serverTimestamp, writeBatch } from "firebase/firestore";
-import { Html5Qrcode, Html5QrcodeSupportedFormats } from "html5-qrcode";
-import { CheckCircle2, Hourglass, Lightbulb, Plus, Trash2 } from "lucide-react";
+import { Html5Qrcode, Html5QrcodeScannerState, Html5QrcodeSupportedFormats } from "html5-qrcode";
+import { Camera, CheckCircle2, Hourglass, Image as ImageIcon, Lightbulb, Plus, Trash2 } from "lucide-react";
 import { ModalShell } from "../ui/ModalShell";
 import { TABLE_COLUMNS } from "../views/TableView";
 import { HERANCA_PLAN_DATA } from "../../data/herancaPlan";
@@ -10,6 +10,33 @@ import { db } from "../../lib/firebase";
 import type { Book, DropdownLists } from "../../types/book";
 
 /* ── 1. Barcode Scanner Modal ─────────────────────────────────── */
+const BARCODE_FORMATS = [
+  Html5QrcodeSupportedFormats.EAN_13,
+  Html5QrcodeSupportedFormats.EAN_8,
+  Html5QrcodeSupportedFormats.UPC_A,
+  Html5QrcodeSupportedFormats.UPC_E,
+];
+
+async function safeStopHtml5Qrcode(instance: Html5Qrcode | null): Promise<void> {
+  if (!instance) return;
+  try {
+    const state = instance.getState();
+    if (
+      state === Html5QrcodeScannerState.SCANNING ||
+      state === Html5QrcodeScannerState.PAUSED
+    ) {
+      await instance.stop();
+    }
+  } catch {
+    // html5-qrcode throws synchronously if already stopped/transitioning; ignore safely
+  }
+  try {
+    instance.clear();
+  } catch {
+    // Ignore if target DOM element was already removed
+  }
+}
+
 export function BarcodeScannerModal({
   open,
   onClose,
@@ -20,48 +47,159 @@ export function BarcodeScannerModal({
   onDetected: (isbn: string) => void;
 }) {
   const [error, setError] = useState("");
+  const [status, setStatus] = useState("Iniciando câmera...");
+  const [photoLoading, setPhotoLoading] = useState(false);
   const scannerRef = useRef<Html5Qrcode | null>(null);
+  const handledRef = useRef(false);
+  const photoInputRef = useRef<HTMLInputElement>(null);
+  const onDetectedRef = useRef(onDetected);
+  const onCloseRef = useRef(onClose);
+  onDetectedRef.current = onDetected;
+  onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
+    let cancelled = false;
+    handledRef.current = false;
     setError("");
+    setStatus("Iniciando câmera...");
+
+    const finishWithIsbn = (cleanIsbn: string) => {
+      if (handledRef.current || cancelled) return;
+      handledRef.current = true;
+      setStatus(`ISBN ${cleanIsbn} detectado!`);
+      const active = scannerRef.current;
+      scannerRef.current = null;
+      void safeStopHtml5Qrcode(active).finally(() => {
+        onDetectedRef.current(cleanIsbn);
+        onCloseRef.current();
+      });
+    };
+
     const timer = window.setTimeout(async () => {
-      try {
-        const scanner = new Html5Qrcode("react-barcode-reader", {
-          formatsToSupport: [
-            Html5QrcodeSupportedFormats.EAN_13,
-            Html5QrcodeSupportedFormats.EAN_8,
-            Html5QrcodeSupportedFormats.UPC_A,
-          ],
-          verbose: false,
-        });
-        scannerRef.current = scanner;
-        await scanner.start(
-          { facingMode: "environment" },
-          { fps: 10, qrbox: { width: 250, height: 120 } },
-          (decoded) => {
-            const clean = decoded.replace(/[^0-9X]/gi, "");
-            if (clean.length === 10 || clean.length === 13) {
-              scanner.stop().catch(() => {});
-              onDetected(clean);
-              onClose();
-            }
-          },
-          () => {}
+      if (cancelled) return;
+      const container = document.getElementById("react-barcode-reader");
+      if (!container) return;
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setStatus("");
+        setError(
+          "A câmera ao vivo não está disponível neste navegador (verifique se o site está em HTTPS). Use o botão 'Ler de uma foto' abaixo."
         );
-      } catch (err) {
-        setError(`Não foi possível acessar a câmera: ${(err as Error).message}`);
+        return;
       }
-    }, 220);
+
+      const scanner = new Html5Qrcode("react-barcode-reader", {
+        formatsToSupport: BARCODE_FORMATS,
+        useBarCodeDetectorIfSupported: true,
+        verbose: false,
+      });
+      scannerRef.current = scanner;
+
+      const scanConfig = {
+        fps: 10,
+        qrbox: (viewfinderWidth: number, viewfinderHeight: number) => {
+          const maxW = Math.max(50, viewfinderWidth - 16);
+          const maxH = Math.max(50, viewfinderHeight - 16);
+          return {
+            width: Math.max(50, Math.min(280, Math.floor(viewfinderWidth * 0.85), maxW)),
+            height: Math.max(50, Math.min(140, Math.floor(viewfinderHeight * 0.45), maxH)),
+          };
+        },
+      };
+
+      const onScanSuccess = (decoded: string) => {
+        if (handledRef.current || cancelled) return;
+        const clean = String(decoded || "").replace(/[^0-9X]/gi, "");
+        if (clean.length === 10 || clean.length === 13) {
+          finishWithIsbn(clean);
+        }
+      };
+
+      const tryStart = async (cameraIdOrConfig: string | MediaTrackConstraints) => {
+        await scanner.start(cameraIdOrConfig, scanConfig, onScanSuccess, () => {});
+      };
+
+      try {
+        try {
+          await tryStart({ facingMode: "environment" });
+        } catch (primaryErr) {
+          if (cancelled) {
+            await safeStopHtml5Qrcode(scanner);
+            return;
+          }
+          // Fallback: enumerate cameras and pick rear/back camera or first available
+          const cameras = await Html5Qrcode.getCameras().catch(() => []);
+          if (cameras.length > 0 && !cancelled) {
+            const backCam =
+              cameras.find((c) => /back|rear|traseira|environment/i.test(c.label)) ||
+              cameras[cameras.length - 1];
+            await tryStart(backCam.id);
+          } else {
+            throw primaryErr;
+          }
+        }
+
+        if (cancelled) {
+          if (scannerRef.current === scanner) scannerRef.current = null;
+          await safeStopHtml5Qrcode(scanner);
+          return;
+        }
+        setStatus("Aponte a câmera traseira para o código de barras ISBN.");
+      } catch (err) {
+        if (scannerRef.current === scanner) scannerRef.current = null;
+        await safeStopHtml5Qrcode(scanner);
+        if (!cancelled) {
+          setStatus("");
+          const msg = err instanceof Error ? err.message : String(err || "erro desconhecido");
+          setError(
+            `Não foi possível iniciar a câmera (${msg}). Verifique a permissão da câmera ou use 'Ler de uma foto' abaixo.`
+          );
+        }
+      }
+    }, 240);
 
     return () => {
+      cancelled = true;
       clearTimeout(timer);
-      if (scannerRef.current) {
-        scannerRef.current.stop().catch(() => {});
-        scannerRef.current = null;
-      }
+      const active = scannerRef.current;
+      scannerRef.current = null;
+      void safeStopHtml5Qrcode(active);
     };
-  }, [open, onDetected, onClose]);
+  }, [open]);
+
+  const handlePhotoScan = async (file: File) => {
+    setPhotoLoading(true);
+    setError("");
+    const active = scannerRef.current;
+    scannerRef.current = null;
+    await safeStopHtml5Qrcode(active);
+
+    try {
+      const fileScanner = new Html5Qrcode("react-barcode-photo-reader", {
+        formatsToSupport: BARCODE_FORMATS,
+        useBarCodeDetectorIfSupported: true,
+        verbose: false,
+      });
+      try {
+        const decoded = await fileScanner.scanFile(file, false);
+        const clean = String(decoded || "").replace(/[^0-9X]/gi, "");
+        if (clean.length === 10 || clean.length === 13) {
+          handledRef.current = true;
+          onDetectedRef.current(clean);
+          onCloseRef.current();
+        } else {
+          setError(`Código lido (${decoded}), mas não parece um ISBN de 10 ou 13 dígitos.`);
+        }
+      } finally {
+        await safeStopHtml5Qrcode(fileScanner);
+      }
+    } catch {
+      setError("Não foi possível identificar o código de barras nessa foto. Tente aproximar com boa luz.");
+    } finally {
+      setPhotoLoading(false);
+    }
+  };
 
   return (
     <ModalShell
@@ -76,11 +214,47 @@ export function BarcodeScannerModal({
           id="react-barcode-reader"
           className="min-h-[240px] w-full overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-black/90"
         />
+        <div id="react-barcode-photo-reader" className="hidden" aria-hidden="true" />
+
+        {status && !error && (
+          <div className="flex items-center gap-2 text-xs text-[var(--ink-muted)]">
+            <Camera className="h-3.5 w-3.5 shrink-0 text-[var(--accent-gold)]" />
+            <span>{status}</span>
+          </div>
+        )}
+
         {error && (
           <div className="rounded-xl border border-[var(--accent-terracotta)]/40 bg-[var(--accent-terracotta-soft)] p-3 text-xs text-[var(--accent-terracotta)]">
             {error}
           </div>
         )}
+
+        <div className="flex items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-2.5">
+          <span className="text-[11px] text-[var(--ink-muted)]">
+            Câmera sem foco? Tire uma foto nítida:
+          </span>
+          <button
+            type="button"
+            disabled={photoLoading}
+            onClick={() => photoInputRef.current?.click()}
+            className="btn-press inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent-gold)] disabled:opacity-50 cursor-pointer"
+          >
+            <ImageIcon className="h-3.5 w-3.5 text-[var(--accent-pine)]" />
+            {photoLoading ? "Lendo foto..." : "Ler de uma foto"}
+          </button>
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void handlePhotoScan(f);
+              e.target.value = "";
+            }}
+          />
+        </div>
       </div>
     </ModalShell>
   );

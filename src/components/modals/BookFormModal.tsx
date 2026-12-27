@@ -523,7 +523,7 @@ export function BookFormModal({
 
   // ISBN lookup (BrasilAPI + Google Books + OpenLibrary -> auto Gemini)
   const handleFetchIsbn = async (overrideIsbn?: string) => {
-    const raw = overrideIsbn ?? form.isbn;
+    const raw = String(overrideIsbn ?? formRef.current.isbn ?? "");
     const cleanIsbn = raw.replace(/[^0-9X]/gi, "").trim();
     if (cleanIsbn.length !== 10 && cleanIsbn.length !== 13) {
       onNotify("warning", "ISBN inválido", "Informe um ISBN com 10 ou 13 dígitos.");
@@ -534,7 +534,7 @@ export function BookFormModal({
     setAiFeedback(null);
     let allowFixGuessedPais = false;
     let allowFixRawGenre = false;
-    let nextSnap = { ...form, isbn: cleanIsbn };
+    const nextSnap: BookFormState = { ...formRef.current, isbn: cleanIsbn };
 
     try {
       const [resBrasil, resGoogle, resOL] = await Promise.all([
@@ -561,40 +561,57 @@ export function BookFormModal({
         return;
       }
 
-      const rawTitle = resBrasil?.title || googleInfo?.title || olInfo?.title;
+      const rawTitle = String(resBrasil?.title || googleInfo?.title || olInfo?.title || "").trim();
       if (rawTitle) {
-        const sub = resBrasil?.subtitle || googleInfo?.subtitle;
+        const sub = String(resBrasil?.subtitle || googleInfo?.subtitle || "").trim();
         nextSnap.title = sub && !rawTitle.toLowerCase().includes(sub.toLowerCase()) ? `${rawTitle}: ${sub}` : rawTitle;
       }
 
+      const toCleanStrings = (arr: unknown): string[] =>
+        Array.isArray(arr)
+          ? arr
+              .map((item) =>
+                typeof item === "string"
+                  ? item.trim()
+                  : item && typeof item === "object" && "name" in item
+                    ? String((item as { name?: unknown }).name || "").trim()
+                    : ""
+              )
+              .filter(Boolean)
+          : [];
+
+      const googleAuthors = toCleanStrings(googleInfo?.authors);
+      const brasilAuthors = toCleanStrings(resBrasil?.authors);
+      const olAuthors = toCleanStrings(olInfo?.authors);
+
       let authors: string[] = [];
       let translators: string[] = [];
-      if (googleInfo?.authors?.length) {
-        authors = googleInfo.authors;
-        if (resBrasil?.authors?.length > authors.length) {
-          translators = resBrasil.authors.filter(
-            (a: string) =>
+      if (googleAuthors.length) {
+        authors = googleAuthors;
+        if (brasilAuthors.length > authors.length) {
+          translators = brasilAuthors.filter(
+            (a) =>
               !authors.some(
                 (ga) => ga.toLowerCase().includes(a.toLowerCase()) || a.toLowerCase().includes(ga.toLowerCase())
               )
           );
         }
-      } else if (resBrasil?.authors?.length) {
-        authors = resBrasil.authors;
-      } else if (olInfo?.authors?.length) {
-        authors = olInfo.authors.map((a: { name: string }) => a.name);
+      } else if (brasilAuthors.length) {
+        authors = brasilAuthors;
+      } else if (olAuthors.length) {
+        authors = olAuthors;
       }
       if (authors.length) nextSnap.authors = authors.join(", ");
       if (translators.length) nextSnap.tradutor = translators.join(", ");
 
-      const pub = resBrasil?.publisher || googleInfo?.publisher || olInfo?.publishers?.[0]?.name;
+      const pub = String(resBrasil?.publisher || googleInfo?.publisher || olInfo?.publishers?.[0]?.name || "").trim();
       if (pub) {
         nextSnap.selo = pub;
         if (!nextSnap.grupo) nextSnap.grupo = pub;
       }
 
       const pgs = resBrasil?.page_count || googleInfo?.pageCount || olInfo?.number_of_pages;
-      if (pgs) nextSnap.pages = String(pgs);
+      if (pgs && Number(pgs) > 0) nextSnap.pages = String(pgs);
 
       const year =
         resBrasil?.year ||
@@ -602,8 +619,10 @@ export function BookFormModal({
         String(olInfo?.publish_date || "").match(/\d{4}/)?.[0];
       if (year) nextSnap.ano_pub = String(year);
 
-      const genres: string[] =
-        resBrasil?.subjects || googleInfo?.categories || olInfo?.subjects?.map((s: { name: string }) => s.name) || [];
+      const brasilSubjects = toCleanStrings(resBrasil?.subjects);
+      const googleCategories = toCleanStrings(googleInfo?.categories);
+      const olSubjects = toCleanStrings(olInfo?.subjects);
+      const genres = brasilSubjects.length ? brasilSubjects : googleCategories.length ? googleCategories : olSubjects;
       if (genres.length > 0) {
         nextSnap.genre = genres[0];
         if (!allowedGenres.some((g) => g.toLowerCase() === genres[0].toLowerCase())) {
@@ -622,7 +641,7 @@ export function BookFormModal({
         allowFixGuessedPais = true;
       }
 
-      const syn = resBrasil?.synopsis || googleInfo?.description || "";
+      const syn = String(resBrasil?.synopsis || googleInfo?.description || "").trim();
       if (syn && !nextSnap.synopsis) nextSnap.synopsis = syn;
 
       const cover =
@@ -631,7 +650,7 @@ export function BookFormModal({
         olInfo?.cover?.large ||
         olInfo?.cover?.medium;
       if (cover && !nextSnap.cover_url) {
-        nextSnap.cover_url = String(cover).replace("http:", "https:");
+        nextSnap.cover_url = String(cover).replace(/^http:/i, "https:");
       }
 
       setForm(nextSnap);
