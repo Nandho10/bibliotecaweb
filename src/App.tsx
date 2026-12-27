@@ -12,6 +12,7 @@ import { HerancaView } from "./components/views/HerancaView";
 import { BookDetailsModal } from "./components/modals/BookDetailsModal";
 import { BookFormModal } from "./components/modals/BookFormModal";
 import { AiBatchModal } from "./components/modals/AiBatchModal";
+import { DuplicateMergeModal } from "./components/modals/DuplicateMergeModal";
 import { PrioritySyncModal } from "./components/modals/PrioritySyncModal";
 import { ReadingJournalModal } from "./components/modals/ReadingJournalModal";
 import {
@@ -39,6 +40,7 @@ import {
   exportLivroTomboPDF,
   syncBooksFromCSVText,
 } from "./lib/csvAndPdf";
+import { findDuplicatePairs } from "./lib/duplicateDetector";
 import type {
   Book,
   FormatFilter,
@@ -227,6 +229,12 @@ export default function App() {
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [herancaImportOpen, setHerancaImportOpen] = useState(false);
   const [prioritySyncOpen, setPrioritySyncOpen] = useState(false);
+  const [duplicateMergeOpen, setDuplicateMergeOpen] = useState(false);
+
+  const safeDuplicateCount = useMemo(
+    () => findDuplicatePairs(books).filter((p) => p.kind === "safe").length,
+    [books]
+  );
 
   // Persist shelf view & active filters in URL query string
   useEffect(() => {
@@ -327,7 +335,8 @@ export default function App() {
           listsOpen ||
           columnsOpen ||
           herancaImportOpen ||
-          prioritySyncOpen;
+          prioritySyncOpen ||
+          duplicateMergeOpen;
         if (!anyModalOpen) {
           e.preventDefault();
           setEditingBook(null);
@@ -353,6 +362,7 @@ export default function App() {
     columnsOpen,
     herancaImportOpen,
     prioritySyncOpen,
+    duplicateMergeOpen,
   ]);
 
   // Derived unified QuickStatus & FormatFilter from sidebarFilters (single source of truth)
@@ -801,6 +811,10 @@ export default function App() {
               onOpenPrioritySync={() => {
                 setPrioritySyncOpen(true);
               }}
+              onOpenDuplicateMerge={() => {
+                setDuplicateMergeOpen(true);
+              }}
+              safeDuplicateCount={safeDuplicateCount}
             />
 
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start">
@@ -1106,6 +1120,14 @@ export default function App() {
       <PrioritySyncModal
         open={prioritySyncOpen}
         onClose={() => setPrioritySyncOpen(false)}
+        allBooks={books}
+        isSignedIn={Boolean(user)}
+        onNotify={notify}
+      />
+
+      <DuplicateMergeModal
+        open={duplicateMergeOpen}
+        onClose={() => setDuplicateMergeOpen(false)}
         allBooks={books}
         isSignedIn={Boolean(user)}
         onNotify={notify}

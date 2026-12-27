@@ -1,9 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Camera,
   CheckCircle2,
   ExternalLink,
+  GitMerge,
   Globe2,
+  Hourglass,
   RotateCcw,
   Save,
   Search,
@@ -26,6 +29,7 @@ import {
 } from "../../lib/bookUtils";
 import { COUNTRY_FLAG_MAP, normalizeCountryName } from "../../data/paises";
 import { getHerancaFase1Dica } from "../../data/herancaDicas";
+import { findMatchingBooksForForm, normalizeIsbn } from "../../lib/duplicateDetector";
 import type { AiEnrichResponse, Book, DropdownLists, HerancaDicaInfo } from "../../types/book";
 
 type FormTab = "basico" | "editoracao" | "classificacao" | "heranca" | "avaliacao";
@@ -157,6 +161,9 @@ export function BookFormModal({
   const [saving, setSaving] = useState(false);
   const [isbnLoading, setIsbnLoading] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
+  const [mergeTarget, setMergeTarget] = useState<Book | null>(null);
+  const [ignoredMatchIds, setIgnoredMatchIds] = useState<string[]>([]);
+  const [pendingDupPrompt, setPendingDupPrompt] = useState(false);
   const [aiFeedback, setAiFeedback] = useState<{
     tone: "success" | "info" | "warning" | "error";
     text: string;
@@ -186,6 +193,9 @@ export function BookFormModal({
     aiAbortRef.current?.abort();
     aiAbortRef.current = null;
     setAiLoading(false);
+    setMergeTarget(null);
+    setIgnoredMatchIds([]);
+    setPendingDupPrompt(false);
     setTab(initialTab);
     setAiFeedback(null);
     if (editingBook) {
@@ -343,6 +353,92 @@ export function BookFormModal({
     () => (form.title ? (getHerancaFase1Dica(form.title, form.authors) as HerancaDicaInfo | null) : null),
     [form.title, form.authors]
   );
+
+  const effectiveTargetBook = editingBook ?? mergeTarget;
+
+  const duplicateCandidates = useMemo(() => {
+    if (effectiveTargetBook) return [];
+    const ignored = new Set(ignoredMatchIds);
+    return findMatchingBooksForForm(
+      { isbn: form.isbn, title: form.title, authors: form.authors },
+      allBooks,
+      null
+    ).filter((c) => !ignored.has(c.book.id));
+  }, [effectiveTargetBook, ignoredMatchIds, form.isbn, form.title, form.authors, allBooks]);
+
+  const adoptExistingBook = (target: Book) => {
+    const defaultDica = getHerancaFase1Dica(target.title, target.authors) as HerancaDicaInfo | null;
+    const activeDica = target.heranca_dica_info || defaultDica;
+    const targetPrio =
+      target.heranca_prioridade_personalizada !== "" && target.heranca_prioridade_personalizada !== undefined
+        ? String(target.heranca_prioridade_personalizada)
+        : activeDica?.prioridade
+          ? String(activeDica.prioridade)
+          : "";
+    const targetEditoras = Array.isArray(target.heranca_editoras_personalizadas)
+      ? target.heranca_editoras_personalizadas.join(", ")
+      : target.heranca_editoras_personalizadas || (activeDica?.editoras_sugeridas || []).join(", ");
+    const targetDicaText = target.heranca_dica_personalizada || activeDica?.dica || "";
+
+    setMergeTarget(target);
+    setPendingDupPrompt(false);
+    setForm((prev) => ({
+      ...prev,
+      title: prev.title.trim() || target.title,
+      authors: prev.authors.trim() || target.authors,
+      isbn: prev.isbn.trim() || target.isbn,
+      tradutor: prev.tradutor.trim() || target.tradutor,
+      aquisicao: prev.aquisicao.trim() || target.aquisicao || "Adquirido",
+      cover_url: prev.cover_url.trim() || target.cover_url,
+      synopsis: prev.synopsis.trim() || target.synopsis,
+      grupo: prev.grupo.trim() || target.grupo,
+      selo: prev.selo.trim() || target.selo,
+      colecao: prev.colecao.trim() || target.colecao,
+      ano_pub: prev.ano_pub.trim() || target.ano_pub,
+      pages: prev.pages.trim() || target.pages,
+      preco:
+        prev.preco.trim() ||
+        (target.preco !== undefined && target.preco !== null && target.preco !== ""
+          ? String(target.preco).replace("R$", "").trim()
+          : ""),
+      ano_compra: prev.ano_compra.trim() || (target.ano_compra ? String(target.ano_compra) : ""),
+      genre: prev.genre.trim() || target.genre,
+      pais: prev.pais.trim() || target.pais,
+      formato: prev.formato.trim() || target.formato,
+      genero_autor: prev.genero_autor.trim() || target.genero_autor,
+      status:
+        target.status === "Lido" || target.status === "Lendo"
+          ? target.status
+          : prev.status.trim() || target.status || "Aguardando",
+      // Preserve Plano Herança & curadoria from existing record!
+      heranca_fase: target.heranca_fase || prev.heranca_fase,
+      heranca_ano: normalizeHerancaAno(target.heranca_ano) || prev.heranca_ano,
+      heranca_papel: target.heranca_papel || prev.heranca_papel,
+      heranca_ordem: target.heranca_ordem ? String(target.heranca_ordem) : prev.heranca_ordem,
+      heranca_motivo: target.heranca_motivo || prev.heranca_motivo,
+      heranca_capadura: Boolean(target.heranca_capadura || prev.heranca_capadura),
+      heranca_costurado: Boolean(target.heranca_costurado || prev.heranca_costurado),
+      heranca_papelalcalino: Boolean(target.heranca_papelalcalino || prev.heranca_papelalcalino),
+      heranca_traducao: Boolean(target.heranca_traducao || prev.heranca_traducao),
+      heranca_prioridade_personalizada: targetPrio || prev.heranca_prioridade_personalizada,
+      heranca_editoras_personalizadas: targetEditoras || prev.heranca_editoras_personalizadas,
+      heranca_dica_personalizada: targetDicaText || prev.heranca_dica_personalizada,
+      nota: prev.nota || target.nota,
+      mes_leitura: prev.mes_leitura || target.mes_leitura,
+      ano_leitura: prev.ano_leitura || target.ano_leitura,
+      indicacao: prev.indicacao || target.indicacao,
+      porque_li: prev.porque_li || target.porque_li,
+      como_adquiri: prev.como_adquiri || target.como_adquiri,
+      releitura: prev.releitura || target.releitura,
+      melhores: prev.melhores || target.melhores,
+    }));
+
+    onNotify(
+      "info",
+      "Vinculado ao cadastro existente",
+      `Plano Herança e curadoria de "${target.title}" preservados. Clique em Atualizar Obra para salvar sem duplicar.`
+    );
+  };
 
   // Enrich with Gemini AI
   const runAiEnrichment = async (opts: {
@@ -695,13 +791,15 @@ export function BookFormModal({
   };
 
   const handleSubmit = async () => {
+    const effectiveId = editingBook?.id ?? mergeTarget?.id ?? null;
+
     const isHerancaOrWish = Boolean(
       form.heranca_fase ||
         form.heranca_ano ||
         form.heranca_papel ||
         form.aquisicao === "Desejo" ||
         form.aquisicao === "Wishlist" ||
-        (editingBook && isHerancaBook(editingBook as unknown as Record<string, unknown>))
+        (effectiveTargetBook && isHerancaBook(effectiveTargetBook as unknown as Record<string, unknown>))
     );
 
     if (!form.title.trim() || !form.authors.trim() || !form.aquisicao.trim()) {
@@ -723,13 +821,30 @@ export function BookFormModal({
       }
     }
 
-    const isbnCheck = form.isbn.trim();
+    const isbnCheck = normalizeIsbn(form.isbn);
     if (isbnCheck) {
-      const dup = allBooks.find((b) => b.isbn.trim() === isbnCheck && b.id !== editingBook?.id);
+      const dup = allBooks.find((b) => normalizeIsbn(b.isbn) === isbnCheck && b.id !== effectiveId);
       if (dup) {
-        onNotify("error", "ISBN duplicado", `Já existe um livro cadastrado com este ISBN: "${dup.title}".`);
+        setTab("basico");
+        setPendingDupPrompt(true);
+        onNotify(
+          "error",
+          "ISBN já cadastrado",
+          `Já existe "${dup.title}" com este ISBN. Clique em "Atualizar este registro" no aviso acima para mesclar sem duplicar.`
+        );
         return;
       }
+    }
+
+    if (!effectiveId && duplicateCandidates.length > 0) {
+      setTab("basico");
+      setPendingDupPrompt(true);
+      onNotify(
+        "warning",
+        "Obra já cadastrada no acervo",
+        "Escolha no alerta acima se deseja atualizar o registro existente (mantendo o Plano Herança) ou cadastrar como nova edição."
+      );
+      return;
     }
 
     let precoNum: number | string = "";
@@ -822,7 +937,7 @@ export function BookFormModal({
 
     setSaving(true);
     try {
-      await onSave(payload, editingBook?.id ?? null);
+      await onSave(payload, effectiveId);
       onClose();
     } catch (err) {
       onNotify("error", "Erro ao salvar livro", (err as Error).message);
@@ -839,8 +954,14 @@ export function BookFormModal({
       open={open}
       onClose={onClose}
       maxWidthClass="max-w-4xl"
-      title={editingBook ? "Editar Livro" : "Novo Livro"}
-      subtitle={editingBook ? editingBook.title : "Cadastre por ISBN, código de barras ou preenchimento com IA Gemini"}
+      title={editingBook ? "Editar Livro" : mergeTarget ? "Atualizar Livro Existente" : "Novo Livro"}
+      subtitle={
+        editingBook
+          ? editingBook.title
+          : mergeTarget
+            ? `Mesclando nova compra em "${mergeTarget.title}" (sem duplicar)`
+            : "Cadastre por ISBN, código de barras ou preenchimento com IA Gemini"
+      }
       footer={
         <>
           <div>
@@ -870,13 +991,131 @@ export function BookFormModal({
               className="btn-press inline-flex items-center gap-1.5 rounded-xl bg-[var(--accent-pine)] px-5 py-2 text-xs font-bold text-white hover:bg-[var(--accent-pine-hover)] disabled:opacity-50 cursor-pointer"
             >
               <Save className="h-3.5 w-3.5" />
-              {saving ? "Salvando..." : "Salvar Obra"}
+              {saving ? "Salvando..." : mergeTarget ? "Atualizar Obra Existente" : "Salvar Obra"}
             </button>
           </div>
         </>
       }
     >
       <div className="space-y-4">
+        {/* Smart Duplicate Detection / Merge-in-Place Banner */}
+        {mergeTarget && !editingBook && (
+          <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--accent-pine)]/45 bg-[var(--accent-pine-soft)] p-3.5 text-xs">
+            <div className="flex min-w-0 items-start gap-2.5">
+              <GitMerge className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-pine)]" />
+              <div className="min-w-0">
+                <div className="font-bold text-[var(--accent-pine)]">
+                  Atualizando cadastro existente: &ldquo;{mergeTarget.title}&rdquo;
+                </div>
+                <div className="mt-0.5 text-[11px] text-[var(--ink-secondary)]">
+                  {mergeTarget.heranca_fase
+                    ? `Plano Herança preservado (${mergeTarget.heranca_fase}${mergeTarget.heranca_ano ? ` · ${mergeTarget.heranca_ano}` : ""}). `
+                    : ""}
+                  Ao salvar, o registro original será atualizado com os dados da sua compra, sem gerar duplicata.
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setMergeTarget(null)}
+              className="btn-press shrink-0 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
+            >
+              Desvincular
+            </button>
+          </div>
+        )}
+
+        {!effectiveTargetBook && duplicateCandidates.length > 0 && (
+          <div
+            className={`rounded-xl border p-3.5 text-xs space-y-2.5 ${
+              pendingDupPrompt
+                ? "border-[var(--accent-terracotta)] bg-[var(--accent-terracotta-soft)] ring-2 ring-[var(--accent-terracotta)]/30"
+                : "border-[var(--accent-gold)]/60 bg-[var(--accent-gold-soft)]"
+            }`}
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle
+                className={`mt-0.5 h-4 w-4 shrink-0 ${
+                  pendingDupPrompt ? "text-[var(--accent-terracotta)]" : "text-[var(--accent-gold)]"
+                }`}
+              />
+              <div className="min-w-0">
+                <div className="font-bold text-[var(--ink-primary)]">
+                  {duplicateCandidates[0].reason === "same_isbn"
+                    ? "Este ISBN já está cadastrado na sua biblioteca!"
+                    : "Esta obra já existe no seu cadastro!"}
+                </div>
+                <p className="mt-0.5 text-[11px] text-[var(--ink-secondary)]">
+                  Para não criar duplicata nem perder o vínculo do Plano Herança e a prioridade, atualize o registro já existente:
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              {duplicateCandidates.slice(0, 3).map((cand) => (
+                <div
+                  key={cand.book.id}
+                  className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-serif-editorial text-sm font-bold text-[var(--ink-primary)]">
+                        {cand.book.title}
+                      </span>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                          cand.isWishlist
+                            ? "bg-[var(--accent-gold-soft)] text-[var(--accent-gold)]"
+                            : "bg-[var(--accent-pine-soft)] text-[var(--accent-pine)]"
+                        }`}
+                      >
+                        {cand.book.aquisicao || "Desejo"}
+                      </span>
+                      {cand.book.heranca_fase && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[#181C20] px-2 py-0.5 text-[10px] font-bold text-[#F5D68B]">
+                          <Hourglass className="h-2.5 w-2.5" />
+                          {cand.book.heranca_fase}
+                        </span>
+                      )}
+                      {cand.book.heranca_prioridade_compra && (
+                        <span className="tabular-nums rounded-full border border-[var(--accent-gold)]/45 bg-[var(--accent-gold-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--accent-gold)]">
+                          #{cand.book.heranca_prioridade_compra}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-[var(--ink-muted)]">
+                      {cand.book.authors}
+                      {cand.book.isbn ? ` · ISBN ${cand.book.isbn}` : " · sem ISBN"}
+                      {cand.book.heranca_ano ? ` · ${cand.book.heranca_ano}` : ""}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => adoptExistingBook(cand.book)}
+                      className="btn-press inline-flex items-center gap-1.5 rounded-lg bg-[var(--accent-pine)] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[var(--accent-pine-hover)] cursor-pointer"
+                    >
+                      <GitMerge className="h-3.5 w-3.5" />
+                      Atualizar este registro
+                    </button>
+                    {cand.reason !== "same_isbn" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIgnoredMatchIds((prev) => [...prev, cand.book.id]);
+                          setPendingDupPrompt(false);
+                        }}
+                        className="btn-press rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[11px] font-semibold text-[var(--ink-secondary)] hover:text-[var(--ink-primary)] cursor-pointer"
+                      >
+                        Nova edição separada
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         {/* Gemini AI Action Bar */}
         <div className="rounded-xl border border-[var(--accent-gold)]/40 bg-[var(--accent-gold-soft)] p-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -1408,7 +1647,9 @@ export function BookFormModal({
                     const pNum = parseInt(form.heranca_prioridade_personalizada.trim(), 10);
                     if (Number.isNaN(pNum) || pNum <= 0) return null;
                     const dup = allBooks.find(
-                      (b) => b.id !== editingBook?.id && b.heranca_prioridade_compra === pNum
+                      (b) =>
+                        b.id !== (editingBook?.id ?? mergeTarget?.id) &&
+                        b.heranca_prioridade_compra === pNum
                     );
                     if (!dup) return null;
                     return (

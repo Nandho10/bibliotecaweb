@@ -9,6 +9,7 @@ import {
   FileText,
   Filter,
   FolderKanban,
+  GitMerge,
   Grid2x2,
   HelpCircle,
   Hourglass,
@@ -73,6 +74,8 @@ interface ShelfToolbarProps {
   onUploadCSVFile: (file: File) => void;
   onOpenHerancaImport: () => void;
   onOpenPrioritySync: () => void;
+  onOpenDuplicateMerge: () => void;
+  safeDuplicateCount: number;
 }
 
 export function ShelfToolbar({
@@ -111,6 +114,8 @@ export function ShelfToolbar({
   onUploadCSVFile,
   onOpenHerancaImport,
   onOpenPrioritySync,
+  onOpenDuplicateMerge,
+  safeDuplicateCount,
 }: ShelfToolbarProps) {
   const csvInputRef = useRef<HTMLInputElement>(null);
 
@@ -294,6 +299,30 @@ export function ShelfToolbar({
             </div>
           </button>
           <div className="my-1 border-t border-[var(--border-hairline)]" />
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              close();
+              onOpenDuplicateMerge();
+            }}
+            className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--accent-pine-soft)] cursor-pointer"
+          >
+            <GitMerge className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-pine)]" />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2 font-semibold text-[var(--accent-pine)]">
+                <span>Mesclar Livros Duplicados</span>
+                {safeDuplicateCount > 0 && (
+                  <span className="tabular-nums rounded-full bg-[var(--accent-terracotta)] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                    {safeDuplicateCount}
+                  </span>
+                )}
+              </div>
+              <div className="text-[11px] text-[var(--ink-muted)]">
+                Une compras novas aos desejos/Herança sem perder dados
+              </div>
+            </div>
+          </button>
           <button
             type="button"
             role="menuitem"
