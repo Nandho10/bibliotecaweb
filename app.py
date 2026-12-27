@@ -13,6 +13,7 @@ from ai_service import (
     get_candidate_models,
     get_gemini_model,
     is_ai_configured,
+    scan_books_from_image,
 )
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -85,6 +86,39 @@ def api_enrich_book():
         return jsonify({
             'ok': False,
             'error': f'Erro ao consultar a IA (Gemini): {err}',
+            'code': 'AI_ERROR',
+        }), 502
+
+
+@app.route('/api/ai/scan-cover', methods=['POST'])
+def api_scan_cover():
+    if not is_ai_configured():
+        return jsonify({
+            'ok': False,
+            'error': 'Chave GEMINI_API_KEY não configurada no servidor. Configure a variável GEMINI_API_KEY na Vercel ou no arquivo .env local.',
+            'code': 'AI_NOT_CONFIGURED',
+        }), 503
+
+    payload = request.get_json(silent=True) or {}
+    try:
+        result = scan_books_from_image(payload)
+        return jsonify(result), 200
+    except ValueError as err:
+        return jsonify({'ok': False, 'error': str(err), 'code': 'INVALID_INPUT'}), 400
+    except RuntimeError as err:
+        return jsonify({'ok': False, 'error': str(err), 'code': 'AI_NOT_CONFIGURED'}), 503
+    except AiServiceError as err:
+        app.logger.warning('Falha controlada na leitura visual (%s / HTTP %s): %s', err.code, err.http_status, err)
+        return jsonify({
+            'ok': False,
+            'error': str(err),
+            'code': err.code,
+        }), err.http_status
+    except Exception as err:
+        app.logger.exception('Erro ao analisar capa de livro com Gemini')
+        return jsonify({
+            'ok': False,
+            'error': f'Erro ao analisar a imagem com a IA (Gemini): {err}',
             'code': 'AI_ERROR',
         }), 502
 

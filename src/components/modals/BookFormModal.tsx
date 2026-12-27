@@ -9,6 +9,7 @@ import {
   Hourglass,
   RotateCcw,
   Save,
+  ScanLine,
   Search,
   Sparkles,
   Trash2,
@@ -31,7 +32,7 @@ import {
 import { COUNTRY_FLAG_MAP, normalizeCountryName } from "../../data/paises";
 import { getHerancaFase1Dica } from "../../data/herancaDicas";
 import { findMatchingBooksForForm, normalizeIsbn } from "../../lib/duplicateDetector";
-import type { AiEnrichResponse, Book, DropdownLists, HerancaDicaInfo } from "../../types/book";
+import type { AiEnrichResponse, Book, DropdownLists, HerancaDicaInfo, ScannedBookDraft } from "../../types/book";
 
 type FormTab = "basico" | "editoracao" | "classificacao" | "heranca" | "avaliacao";
 
@@ -132,6 +133,8 @@ interface BookFormModalProps {
   initialTab?: FormTab;
   scannedIsbn?: string | null;
   onClearScannedIsbn?: () => void;
+  scannedDraft?: ScannedBookDraft | null;
+  onClearScannedDraft?: () => void;
   allBooks: Book[];
   dropdownLists: DropdownLists;
   onClose: () => void;
@@ -139,6 +142,7 @@ interface BookFormModalProps {
   onDelete?: (book: Book) => void;
   onCreateDropdownOption: (category: string, value: string) => void;
   onOpenBarcodeScanner: () => void;
+  onOpenCoverScanner?: () => void;
   onNotify: (type: "success" | "error" | "info" | "warning", title: string, desc?: string) => void;
 }
 
@@ -148,6 +152,8 @@ export function BookFormModal({
   initialTab = "basico",
   scannedIsbn,
   onClearScannedIsbn,
+  scannedDraft,
+  onClearScannedDraft,
   allBooks,
   dropdownLists,
   onClose,
@@ -155,6 +161,7 @@ export function BookFormModal({
   onDelete,
   onCreateDropdownOption,
   onOpenBarcodeScanner,
+  onOpenCoverScanner,
   onNotify,
 }: BookFormModalProps) {
   const [tab, setTab] = useState<FormTab>(initialTab);
@@ -275,6 +282,51 @@ export function BookFormModal({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, scannedIsbn]);
+
+  // Apply prefilled book metadata if coming from CoverScannerModal
+  useEffect(() => {
+    if (open && scannedDraft) {
+      setForm((prev) => ({
+        ...prev,
+        isbn: scannedDraft.isbn || prev.isbn,
+        title: scannedDraft.title || prev.title,
+        authors: scannedDraft.authors || prev.authors,
+        tradutor: scannedDraft.tradutor || prev.tradutor,
+        pais: scannedDraft.pais || prev.pais,
+        ano_pub: scannedDraft.ano_pub || prev.ano_pub,
+        selo: scannedDraft.selo || prev.selo,
+        grupo: scannedDraft.grupo || prev.grupo,
+        colecao: scannedDraft.colecao || prev.colecao,
+        pages: scannedDraft.pages || prev.pages,
+        genre: scannedDraft.genre || prev.genre,
+        genero_autor: scannedDraft.genero_autor || prev.genero_autor,
+        formato: scannedDraft.formato || prev.formato || "Brochura",
+        synopsis: scannedDraft.synopsis || prev.synopsis,
+        cover_url: scannedDraft.cover_url || prev.cover_url,
+        aquisicao: prev.aquisicao || "Adquirido",
+        status: prev.status || "Aguardando",
+      }));
+
+      if (scannedDraft.merge_target_id) {
+        const existing = allBooks.find((b) => b.id === scannedDraft.merge_target_id);
+        if (existing) {
+          adoptExistingBook(existing);
+        }
+      }
+
+      setAiFeedback({
+        tone: "success",
+        text: "Metadados preenchidos pela leitura visual da capa (IA).",
+        notes:
+          scannedDraft.visual_notes ||
+          (scannedDraft.official_cover_url
+            ? "Capa oficial carregada automaticamente. Confira os campos antes de salvar."
+            : "Foto tirada usada como capa. Confira os campos antes de salvar."),
+      });
+      onClearScannedDraft?.();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, scannedDraft]);
 
   const setField = <K extends keyof BookFormState>(key: K, val: BookFormState[K]) => {
     setForm((prev) => ({ ...prev, [key]: val }));
@@ -1130,6 +1182,17 @@ export function BookFormModal({
               )}
             </div>
             <div className="flex flex-wrap items-center gap-2">
+              {onOpenCoverScanner && (
+                <button
+                  type="button"
+                  disabled={aiLoading}
+                  onClick={onOpenCoverScanner}
+                  className="btn-press inline-flex items-center gap-1.5 rounded-lg border border-[var(--accent-pine)]/40 bg-[var(--accent-pine-soft)] px-3 py-1.5 text-xs font-bold text-[var(--accent-pine)] hover:bg-[var(--accent-pine)] hover:text-white disabled:opacity-50 cursor-pointer"
+                >
+                  <ScanLine className="h-3.5 w-3.5" />
+                  Ler Capa (IA)
+                </button>
+              )}
               <button
                 type="button"
                 disabled={aiLoading}

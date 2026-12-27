@@ -11,8 +11,9 @@ from google.genai import types
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_GEMINI_MODEL = "gemini-4-hydrogen"
+DEFAULT_GEMINI_MODEL = "gemini-helium"
 FALLBACK_GEMINI_MODELS: Tuple[str, ...] = (
+    "gemini-helium",
     "gemini-4-hydrogen",
     "gemini-3.8-flash",
     "gemini-3.5-flash-lite",
@@ -20,9 +21,11 @@ FALLBACK_GEMINI_MODELS: Tuple[str, ...] = (
 )
 
 PER_CALL_TIMEOUT_MS = 22_000
-OVERALL_BUDGET_SECONDS = 45.0
+SCAN_CALL_TIMEOUT_MS = 28_000
+OVERALL_BUDGET_SECONDS = 48.0
 SEARCH_COOLDOWN_SECONDS = 600.0
 BRASILAPI_TIMEOUT_SECONDS = 2.5
+MAX_SCAN_IMAGE_B64_CHARS = 4_200_000
 
 # Warm-instance cooldown when Google Search grounding returns 429/403 on a key
 # whose non-search calls succeed (e.g., Gemini API Free Tier).
@@ -811,4 +814,339 @@ def enrich_book_metadata(payload: Dict[str, Any]) -> Dict[str, Any]:
         "fields": fields,
         "sources": sources,
         "notes": notes,
+    }
+
+
+def _build_scan_schema(allowed_genres: List[str]) -> Dict[str, Any]:
+    genre_prop: Dict[str, Any] = {
+        "type": "string",
+        "description": "Escolha EXATAMENTE uma classificação literária da lista permitida.",
+    }
+    if allowed_genres:
+        genre_prop["enum"] = allowed_genres + [""]
+
+    book_item_schema: Dict[str, Any] = {
+        "type": "object",
+        "properties": {
+            "title": {
+                "type": "string",
+                "description": "Título completo da obra visível na capa ou lombada.",
+            },
+            "authors": {
+                "type": "string",
+                "description": "Autor(es) originais separados por vírgula. Nunca inclua tradutores aqui.",
+            },
+            "isbn": {
+                "type": "string",
+                "description": "ISBN-13 ou ISBN-10 (apenas dígitos/X) se visível na imagem ou conhecido com alta segurança para esta edição exata; caso contrário vazio ''.",
+            },
+            "tradutor": {
+                "type": "string",
+                "description": "Tradutor(es) da edição brasileira (vazio '' se obra original em língua portuguesa).",
+            },
+            "pais": {
+                "type": "string",
+                "description": "País de origem do autor/obra original em português (ex.: 'Brasil', 'Reino Unido', 'Estados Unidos').",
+            },
+            "ano_pub": {
+                "type": "string",
+                "description": "Ano de publicação de 4 dígitos desta edição ou da edição brasileira de referência.",
+            },
+            "selo": {
+                "type": "string",
+                "description": "Editora ou selo editorial visível na capa/lombada (ex.: 'Companhia das Letras', 'Darkside Books', 'Aleph', 'Penguin-Companhia').",
+            },
+            "grupo": {
+                "type": "string",
+                "description": "Grupo editorial principal ou nome da própria editora se independente.",
+            },
+            "colecao": {
+                "type": "string",
+                "description": "Nome da coleção editorial se visível/conhecido (ex.: 'Clássicos Zahar'), ou '' se não houver.",
+            },
+            "pages": {
+                "type": "integer",
+                "description": "Número estimado de páginas desta edição (0 se impossível estimar).",
+            },
+            "genre": genre_prop,
+            "genero_autor": {
+                "type": "string",
+                "description": "'Masculino', 'Feminino' ou 'Misto'.",
+            },
+            "formato": {
+                "type": "string",
+                "description": "Formato observado fisicamente na foto ('Capa Dura', 'Brochura', 'Box Capa Dura', 'Box Brochura' ou 'E-book').",
+            },
+            "synopsis": {
+                "type": "string",
+                "description": "Sinopse editorial clara e fiel em português do Brasil (1 parágrafo curto, sem spoilers).",
+            },
+            "confidence": {
+                "type": "string",
+                "enum": ["alta", "media", "baixa"],
+                "description": "Confiança na identificação visual do livro na foto.",
+            },
+            "visual_notes": {
+                "type": "string",
+                "description": "Nota breve em português sobre detalhes observados na capa/lombada (ex.: edição de luxo, capa dura, selo identificado ou trecho parcialmente oculto).",
+            },
+        },
+        "required": [
+            "title",
+            "authors",
+            "isbn",
+            "tradutor",
+            "pais",
+            "ano_pub",
+            "selo",
+            "grupo",
+            "colecao",
+            "pages",
+            "genre",
+            "genero_autor",
+            "formato",
+            "synopsis",
+            "confidence",
+            "visual_notes",
+        ],
+    }
+
+    return {
+        "type": "object",
+        "properties": {
+            "detected_mode": {
+                "type": "string",
+                "enum": ["single", "shelf"],
+                "description": "'single' se a foto foca uma única obra principal; 'shelf' se há 2 ou mais livros visíveis em pilha, mesa ou prateleira.",
+            },
+            "scene_summary": {
+                "type": "string",
+                "description": "Resumo curto em português do que foi detectado na imagem.",
+            },
+            "books": {
+                "type": "array",
+                "items": book_item_schema,
+                "description": "Lista de livros efetivamente visíveis e legíveis na imagem (máximo 20). Nunca invente títulos que não estão na foto.",
+            },
+        },
+        "required": ["detected_mode", "scene_summary", "books"],
+    }
+
+
+def _parse_image_payload(payload: Dict[str, Any]) -> Tuple[str, str]:
+    raw_image = str(payload.get("image_base64") or "").strip()
+    mime_type = str(payload.get("mime_type") or "").strip().lower()
+
+    if not raw_image:
+        raise ValueError("Envie uma imagem da capa ou estante para análise.")
+
+    data_url_match = re.match(
+        r"^data:(image/[a-z0-9.+-]+);base64,(.+)$",
+        raw_image,
+        flags=re.IGNORECASE | re.DOTALL,
+    )
+    if data_url_match:
+        mime_type = data_url_match.group(1).lower()
+        raw_image = data_url_match.group(2).strip()
+
+    raw_image = re.sub(r"\s+", "", raw_image)
+    if not raw_image:
+        raise ValueError("Imagem vazia ou inválida.")
+
+    if len(raw_image) > MAX_SCAN_IMAGE_B64_CHARS:
+        raise ValueError(
+            "A imagem enviada está muito grande. Tente novamente — o app comprime automaticamente fotos antes do envio."
+        )
+
+    allowed_mimes = {"image/jpeg", "image/jpg", "image/png", "image/webp", "image/heic", "image/heif"}
+    if mime_type == "image/jpg":
+        mime_type = "image/jpeg"
+    if mime_type not in allowed_mimes:
+        mime_type = "image/jpeg"
+
+    return raw_image, mime_type
+
+
+def scan_books_from_image(payload: Dict[str, Any]) -> Dict[str, Any]:
+    api_key = get_gemini_api_key()
+    if not api_key:
+        raise RuntimeError(
+            "Chave GEMINI_API_KEY não configurada no servidor. "
+            "Configure a variável de ambiente GEMINI_API_KEY na Vercel (ou no arquivo .env local)."
+        )
+
+    image_b64, mime_type = _parse_image_payload(payload)
+    mode = str(payload.get("mode") or "auto").strip().lower()
+    if mode not in {"auto", "single", "shelf"}:
+        mode = "auto"
+
+    raw_allowed = payload.get("allowed_genres")
+    if isinstance(raw_allowed, list) and raw_allowed:
+        allowed_genres = [str(g).strip() for g in raw_allowed if str(g).strip()]
+    else:
+        allowed_genres = list(DEFAULT_LITERARY_CLASSIFICATIONS)
+
+    mode_instruction = (
+        "A foto foca UMA ÚNICA capa de livro principal. Retorne apenas essa obra principal no array 'books' "
+        "com o máximo de detalhes editoriais observáveis e bibliográficos."
+        if mode == "single"
+        else (
+            "A foto contém UMA PILHA OU PRATELEIRA com vários livros (capas ou lombadas). "
+            "Liste TODOS os livros claramente legíveis na ordem de leitura (esquerda para direita / topo para baixo), "
+            "até no máximo 20 obras. Ignore livros totalmente borrados ou ilegíveis — nunca invente títulos."
+            if mode == "shelf"
+            else (
+                "Analise a imagem automaticamente: se houver um único livro principal em foco, retorne 'detected_mode': 'single' "
+                "com 1 item em 'books'; se houver 2 ou mais livros visíveis em pilha, mesa ou prateleira, retorne "
+                "'detected_mode': 'shelf' listando cada livro legível (máximo 20). Nunca invente títulos que não estejam visíveis."
+            )
+        )
+    )
+
+    system_instruction = (
+        "Você é um catalogador bibliográfico especialista em reconhecimento visual de capas e lombadas de livros "
+        "em português do Brasil e edições internacionais.\n"
+        "REGRAS IMPORTANTES:\n"
+        "1. Leia com máxima fidelidade o título, subtítulo, autor, selo/editora, coleção e tradutor impressos na capa ou lombada.\n"
+        "2. Observe pistas físicas da foto para o campo 'formato' (ex.: lombada rígida/tecido/capa dura → 'Capa Dura'; "
+        "capa flexível → 'Brochura'; caixa com volumes → 'Box Capa Dura' ou 'Box Brochura').\n"
+        "3. Preencha 'pais' com o país de origem do autor/obra original em português, 'genre' usando EXATAMENTE uma opção "
+        "da lista permitida, 'genero_autor' ('Masculino', 'Feminino' ou 'Misto') e uma sinopse fiel e concisa em português.\n"
+        "4. Se a imagem não mostrar nenhum livro reconhecível, retorne 'books': [] e explique em 'scene_summary'.\n"
+        "5. Separe claramente 'authors' (autor original) de 'tradutor' (deixe '' se obra original em português)."
+    )
+
+    user_prompt = (
+        f"{mode_instruction}\n\n"
+        "Lista permitida de Classificações Literárias (campo 'genre'):\n"
+        + "\n".join(f"- {g}" for g in allowed_genres)
+    )
+
+    schema = _build_scan_schema(allowed_genres)
+    candidate_models = get_candidate_models()
+    deadline = time.monotonic() + OVERALL_BUDGET_SECONDS
+
+    client = genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(
+            timeout=SCAN_CALL_TIMEOUT_MS,
+            retry_options=types.HttpRetryOptions(attempts=1),
+        ),
+    )
+
+    parsed: Optional[Dict[str, Any]] = None
+    used_model = candidate_models[0]
+    error_statuses: List[Optional[int]] = []
+    last_error: Optional[Exception] = None
+
+    for candidate in candidate_models:
+        if time.monotonic() >= deadline:
+            logger.warning("Cover scan budget exhausted before trying %s", candidate)
+            break
+        try:
+            kwargs: Dict[str, Any] = {
+                "model": candidate,
+                "input": [
+                    {
+                        "type": "image",
+                        "data": image_b64,
+                        "mime_type": mime_type,
+                    },
+                    {
+                        "type": "text",
+                        "text": user_prompt,
+                    },
+                ],
+                "system_instruction": system_instruction,
+                "response_format": {
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": schema,
+                },
+                "store": False,
+            }
+            gen_cfg = _generation_config_for_model(candidate)
+            if gen_cfg:
+                kwargs["generation_config"] = gen_cfg
+
+            interaction = client.interactions.create(**kwargs)
+            output_text = getattr(interaction, "output_text", None) or ""
+            parsed = _extract_json_from_text(output_text)
+            used_model = candidate
+            break
+        except Exception as err:
+            status = _get_error_status(err)
+            last_error = err
+            error_statuses.append(status)
+            logger.warning("Gemini cover scan failed on %s (status=%s): %s", candidate, status, err)
+            if _is_auth_error(err, status):
+                raise AiServiceError(
+                    "Chave GEMINI_API_KEY inválida ou sem permissão. Verifique a chave configurada na Vercel.",
+                    code="AI_AUTH_ERROR",
+                    http_status=401,
+                ) from err
+
+    if parsed is None:
+        non_none = [s for s in error_statuses if s is not None]
+        if non_none and all(s == 429 for s in non_none):
+            raise AiServiceError(
+                "Limite de requisições da API Gemini atingido no momento. Aguarde alguns instantes e tente novamente.",
+                code="AI_QUOTA_EXCEEDED",
+                http_status=429,
+            )
+        if any(s in (500, 502, 503) for s in non_none) or (
+            last_error is not None and _is_unavailable_error(last_error, _get_error_status(last_error))
+        ):
+            raise AiServiceError(
+                "Os servidores da IA Gemini estão temporariamente sobrecarregados (503). Tente novamente em alguns segundos.",
+                code="AI_OVERLOADED",
+                http_status=503,
+            )
+        if last_error is not None and _is_timeout_error(last_error, _get_error_status(last_error)):
+            raise AiServiceError(
+                "A análise visual da imagem excedeu o tempo limite. Tente uma foto mais nítida ou com menos livros.",
+                code="AI_TIMEOUT",
+                http_status=504,
+            )
+        raise AiServiceError(
+            f"Não foi possível analisar a imagem com a IA Gemini: {last_error or 'nenhum modelo respondeu'}",
+            code="AI_ERROR",
+            http_status=502,
+        )
+
+    raw_books = parsed.get("books")
+    if not isinstance(raw_books, list):
+        raw_books = []
+
+    sanitized_books: List[Dict[str, Any]] = []
+    for raw_item in raw_books[:20]:
+        if not isinstance(raw_item, dict):
+            continue
+        fields, _ = _sanitize_fields(raw_item, allowed_genres)
+        if not fields.get("title"):
+            continue
+        raw_isbn = re.sub(r"[^0-9X]", "", _clean_string(raw_item.get("isbn")).upper())
+        isbn_clean = raw_isbn if len(raw_isbn) in (10, 13) else ""
+        conf_raw = _clean_string(raw_item.get("confidence")).lower()
+        confidence = conf_raw if conf_raw in {"alta", "media", "baixa"} else "media"
+        sanitized_books.append({
+            **fields,
+            "isbn": isbn_clean,
+            "confidence": confidence,
+            "visual_notes": _clean_string(raw_item.get("visual_notes")),
+        })
+
+    detected_mode = str(parsed.get("detected_mode") or "").strip().lower()
+    if detected_mode not in {"single", "shelf"}:
+        detected_mode = "shelf" if len(sanitized_books) > 1 else "single"
+    if mode == "single" and len(sanitized_books) > 1:
+        sanitized_books = sanitized_books[:1]
+        detected_mode = "single"
+
+    return {
+        "ok": True,
+        "model": used_model,
+        "detected_mode": detected_mode,
+        "scene_summary": _clean_string(parsed.get("scene_summary")),
+        "books": sanitized_books,
     }

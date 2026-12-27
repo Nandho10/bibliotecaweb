@@ -216,3 +216,181 @@ export async function uploadCoverImage(
     sizeKb: Math.round(processed.dataUrl.length / 1024),
   };
 }
+
+export interface OfficialBookLookupResult {
+  officialCoverUrl: string;
+  isbn: string;
+  pages: string;
+  ano_pub: string;
+  publisher: string;
+}
+
+function normalizeGoogleCoverUrl(raw?: string): string {
+  if (!raw) return "";
+  return raw
+    .replace(/^http:/i, "https:")
+    .replace(/&edge=curl/gi, "")
+    .trim();
+}
+
+function pickBestIsbn(identifiers?: Array<{ type?: string; identifier?: string }>): string {
+  if (!Array.isArray(identifiers)) return "";
+  const isbn13 = identifiers.find((i) => i.type === "ISBN_13" && i.identifier)?.identifier;
+  if (isbn13) return isbn13.replace(/[^0-9X]/gi, "");
+  const isbn10 = identifiers.find((i) => i.type === "ISBN_10" && i.identifier)?.identifier;
+  if (isbn10) return isbn10.replace(/[^0-9X]/gi, "");
+  return "";
+}
+
+/**
+ * Queries Google Books and OpenLibrary by ISBN or Title + Author to locate a clean
+ * official publisher cover and canonical ISBN after visual cover scanning.
+ */
+export async function lookupOfficialBookMetadata(params: {
+  isbn?: string;
+  title: string;
+  authors?: string;
+}): Promise<OfficialBookLookupResult> {
+  const empty: OfficialBookLookupResult = {
+    officialCoverUrl: "",
+    isbn: "",
+    pages: "",
+    ano_pub: "",
+    publisher: "",
+  };
+
+  const cleanIsbn = (params.isbn || "").replace(/[^0-9X]/gi, "");
+  const title = (params.title || "").trim();
+  const firstAuthor = (params.authors || "").split(",")[0]?.trim() || "";
+  if (!cleanIsbn && !title) return empty;
+
+  const result: OfficialBookLookupResult = { ...empty, isbn: cleanIsbn };
+
+  // 1. Google Books lookup (skip if rate-limited circuit breaker is open)
+  if (Date.now() >= rateLimitedUntil) {
+    const query = cleanIsbn
+      ? `isbn:${cleanIsbn}`
+      : firstAuthor
+        ? `intitle:${encodeURIComponent(title)}+inauthor:${encodeURIComponent(firstAuthor)}`
+        : `intitle:${encodeURIComponent(title)}`;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 4500);
+    try {
+      const res = await fetch(
+        `https://www.googleapis.com/books/v1/volumes?q=${query}&maxResults=4`,
+        { signal: controller.signal }
+      );
+      if (res.status === 429 || res.status === 403) {
+        rateLimitedUntil = Date.now() + RATE_LIMIT_COOLDOWN_MS;
+      } else if (res.ok) {
+        const data = await res.json();
+        const items: Array<{ volumeInfo?: Record<string, unknown> }> = Array.isArray(data?.items)
+          ? data.items
+          : [];
+        // Prefer an entry with both cover and Portuguese/matching metadata
+        const best =
+          items.find((it) => {
+            const v = it.volumeInfo;
+            const links = v?.imageLinks as { thumbnail?: string; smallThumbnail?: string } | undefined;
+            return Boolean(links?.thumbnail || links?.smallThumbnail);
+          }) || items[0];
+
+        if (best?.volumeInfo) {
+          const v = best.volumeInfo;
+          const links = v.imageLinks as { thumbnail?: string; smallThumbnail?: string } | undefined;
+          result.officialCoverUrl = normalizeGoogleCoverUrl(links?.thumbnail || links?.smallThumbnail);
+          const foundIsbn = pickBestIsbn(
+            v.industryIdentifiers as Array<{ type?: string; identifier?: string }> | undefined
+          );
+          if (foundIsbn && !result.isbn) result.isbn = foundIsbn;
+          if (typeof v.pageCount === "number" && v.pageCount > 0) {
+            result.pages = String(v.pageCount);
+          }
+          if (typeof v.publishedDate === "string") {
+            const m = v.publishedDate.match(/\b(1[4-9]\d{2}|20\d{2})\b/);
+            if (m) result.ano_pub = m[1];
+          }
+          if (typeof v.publisher === "string" && v.publisher.trim()) {
+            result.publisher = v.publisher.trim();
+          }
+        }
+      }
+    } catch {
+      // Fall through cleanly to OpenLibrary fallback
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  // 2. OpenLibrary fallback when official cover or ISBN is still missing
+  if (!result.officialCoverUrl || !result.isbn) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 4500);
+    try {
+      const sp = new URLSearchParams();
+      if (cleanIsbn) {
+        sp.set("isbn", cleanIsbn);
+      } else {
+        sp.set("title", title);
+        if (firstAuthor) sp.set("author", firstAuthor);
+      }
+      sp.set("limit", "3");
+      const res = await fetch(`https://openlibrary.org/search.json?${sp.toString()}`, {
+        signal: controller.signal,
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const docs: Array<Record<string, unknown>> = Array.isArray(data?.docs) ? data.docs : [];
+        const docWithCover = docs.find((d) => typeof d.cover_i === "number") || docs[0];
+        if (docWithCover) {
+          if (!result.officialCoverUrl && typeof docWithCover.cover_i === "number") {
+            result.officialCoverUrl = `https://covers.openlibrary.org/b/id/${docWithCover.cover_i}-L.jpg`;
+          }
+          if (!result.isbn && Array.isArray(docWithCover.isbn)) {
+            const isbns = docWithCover.isbn.map((x) => String(x).replace(/[^0-9X]/gi, ""));
+            const isbn13 = isbns.find((x) => x.length === 13);
+            const isbn10 = isbns.find((x) => x.length === 10);
+            if (isbn13 || isbn10) result.isbn = isbn13 || isbn10 || "";
+          }
+          if (!result.pages && typeof docWithCover.number_of_pages_median === "number") {
+            result.pages = String(docWithCover.number_of_pages_median);
+          }
+        }
+      }
+    } catch {
+      // Ignore OpenLibrary errors gracefully
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  return result;
+}
+
+/**
+ * Uploads an already-compressed JPEG data URL (e.g. captured book photo) to Firebase Storage
+ * with automatic fallback to the inline base64 data URL if Storage is unavailable.
+ */
+export async function uploadCoverDataUrl(
+  dataUrl: string,
+  bookId: string | null = null
+): Promise<string> {
+  if (!dataUrl || !dataUrl.startsWith("data:image/")) return dataUrl;
+  if (!auth.currentUser) return dataUrl;
+
+  try {
+    const res = await fetch(dataUrl);
+    const blob = await res.blob();
+    const cleanId = (bookId || `scan_${Date.now()}`).replace(/[^a-zA-Z0-9_-]/g, "");
+    const storageRef = ref(storage, `covers/${cleanId}_${Date.now()}.jpg`);
+    const uploadPromise = uploadBytes(storageRef, blob, { contentType: "image/jpeg" });
+    const timeoutPromise = new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error("Firebase Storage timeout")), 3000)
+    );
+    const snap = await Promise.race([uploadPromise, timeoutPromise]);
+    return await getDownloadURL(snap.ref);
+  } catch {
+    return dataUrl;
+  }
+}

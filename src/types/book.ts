@@ -172,3 +172,57 @@ export interface AiEnrichResponse {
   error?: string;
   code?: string;
 }
+
+export type CoverScanMode = "auto" | "single" | "shelf";
+
+export interface ScannedBookDraft {
+  title: string;
+  authors: string;
+  isbn: string;
+  tradutor: string;
+  pais: string;
+  ano_pub: string;
+  selo: string;
+  grupo: string;
+  colecao: string;
+  pages: string;
+  genre: string;
+  genero_autor: string;
+  formato: string;
+  synopsis: string;
+  confidence: "alta" | "media" | "baixa";
+  visual_notes: string;
+  official_cover_url: string;
+  captured_cover_url: string;
+  cover_choice: "official" | "captured";
+  cover_url: string;
+  /** Optional existing book ID when user confirmed updating a duplicate/wishlist record */
+  merge_target_id?: string | null;
+}
+
+export interface CoverScanResponse {
+  ok: boolean;
+  model?: string;
+  detected_mode?: "single" | "shelf";
+  scene_summary?: string;
+  books?: Array<{
+    title?: string;
+    authors?: string;
+    isbn?: string;
+    tradutor?: string;
+    pais?: string;
+    ano_pub?: string;
+    selo?: string;
+    grupo?: string;
+    colecao?: string;
+    pages?: number | string;
+    genre?: string;
+    genero_autor?: string;
+    formato?: string;
+    synopsis?: string;
+    confidence?: "alta" | "media" | "baixa";
+    visual_notes?: string;
+  }>;
+  error?: string;
+  code?: string;
+}

@@ -18,6 +18,7 @@ import {
   ListOrdered,
   LogIn,
   MoreHorizontal,
+  ScanLine,
   Search,
   Settings2,
   Share2,
@@ -63,6 +64,7 @@ interface ShelfToolbarProps {
   loading: boolean;
   onToggleFilters: () => void;
   onNewBook: () => void;
+  onOpenCoverScanner: () => void;
   onOpenAiBatch: () => void;
   onOpenLists: () => void;
   onOpenColumns: () => void;
@@ -103,6 +105,7 @@ export function ShelfToolbar({
   loading,
   onToggleFilters,
   onNewBook,
+  onOpenCoverScanner,
   onOpenAiBatch,
   onOpenLists,
   onOpenColumns,
@@ -162,6 +165,25 @@ export function ShelfToolbar({
     <div className="space-y-0.5 text-xs">
       {isSignedIn && (
         <>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              close();
+              onOpenCoverScanner();
+            }}
+            className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-[var(--accent-pine-soft)] cursor-pointer"
+          >
+            <ScanLine className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent-pine)]" />
+            <div>
+              <div className="font-semibold text-[var(--accent-pine)]">
+                Escanear Capa / Prateleira (IA)
+              </div>
+              <div className="text-[11px] text-[var(--ink-muted)]">
+                Cadastre 1 capa ou uma pilha inteira por foto
+              </div>
+            </div>
+          </button>
           <button
             type="button"
             role="menuitem"
@@ -595,15 +617,27 @@ export function ShelfToolbar({
             <span aria-hidden="true" className="mx-0.5 hidden h-5 w-px bg-[var(--border-hairline)] lg:block" />
 
             {isSignedIn ? (
-              <button
-                type="button"
-                onClick={onNewBook}
-                title="Cadastrar nova obra (atalho: N)"
-                className="btn-press inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--accent-pine)] pl-2.5 pr-3.5 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_2px_10px_rgba(25,93,76,0.22)] hover:bg-[var(--accent-pine-hover)] cursor-pointer"
-              >
-                <AppIcon name="cadastro" size="sm" className="ring-white/25" />
-                <span>Novo Livro</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={onOpenCoverScanner}
+                  title="Cadastrar escaneando 1 capa ou pilha/prateleira com IA"
+                  className={`btn-press inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-[var(--ink-primary)] cursor-pointer ${surfaceControlClass}`}
+                >
+                  <ScanLine className="h-3.5 w-3.5 text-[var(--accent-pine)]" />
+                  <span className="hidden xl:inline">Escanear Capa</span>
+                  <span className="xl:hidden">Capa</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onNewBook}
+                  title="Cadastrar nova obra (atalho: N)"
+                  className="btn-press inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--accent-pine)] pl-2.5 pr-3.5 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_2px_10px_rgba(25,93,76,0.22)] hover:bg-[var(--accent-pine-hover)] cursor-pointer"
+                >
+                  <AppIcon name="cadastro" size="sm" className="ring-white/25" />
+                  <span>Novo Livro</span>
+                </button>
+              </>
             ) : (
               <button
                 type="button"
@@ -742,14 +776,24 @@ export function ShelfToolbar({
               : `${filteredCount} de ${totalCount} obras`}
         </span>
         {isSignedIn ? (
-          <button
-            type="button"
-            onClick={onNewBook}
-            className="btn-press inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-pine)] pl-1.5 pr-3 py-1 text-[11px] font-bold text-white cursor-pointer"
-          >
-            <AppIcon name="cadastro" size="xs" className="ring-white/25" />
-            <span>Novo Livro</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenCoverScanner}
+              className={`btn-press inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold text-[var(--ink-primary)] cursor-pointer ${surfaceControlClass}`}
+            >
+              <ScanLine className="h-3 w-3 text-[var(--accent-pine)]" />
+              <span>Ler Capa</span>
+            </button>
+            <button
+              type="button"
+              onClick={onNewBook}
+              className="btn-press inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-pine)] pl-1.5 pr-3 py-1 text-[11px] font-bold text-white cursor-pointer"
+            >
+              <AppIcon name="cadastro" size="xs" className="ring-white/25" />
+              <span>Novo Livro</span>
+            </button>
+          </div>
         ) : (
           <button
             type="button"

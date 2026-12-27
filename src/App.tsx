@@ -11,6 +11,7 @@ import { InsightsView } from "./components/views/InsightsView";
 import { HerancaView } from "./components/views/HerancaView";
 import { BookDetailsModal } from "./components/modals/BookDetailsModal";
 import { BookFormModal } from "./components/modals/BookFormModal";
+import { CoverScannerModal } from "./components/modals/CoverScannerModal";
 import { AiBatchModal } from "./components/modals/AiBatchModal";
 import { DuplicateMergeModal } from "./components/modals/DuplicateMergeModal";
 import { PrioritySyncModal } from "./components/modals/PrioritySyncModal";
@@ -33,6 +34,7 @@ import {
   normalizeHerancaAno,
   PAPEL_PRIORITY,
   parsePageNumber,
+  STANDARD_LITERARY_GENRES,
 } from "./lib/bookUtils";
 import {
   exportBooksCSV,
@@ -43,9 +45,11 @@ import {
 import { findDuplicatePairs } from "./lib/duplicateDetector";
 import type {
   Book,
+  CoverScanMode,
   FormatFilter,
   GroupOption,
   QuickStatusFilter,
+  ScannedBookDraft,
   SidebarFilterState,
   SortOption,
   ToastAction,
@@ -222,9 +226,12 @@ export default function App() {
     "basico" | "editoracao" | "classificacao" | "heranca" | "avaliacao"
   >("basico");
   const [scannedIsbn, setScannedIsbn] = useState<string | null>(null);
+  const [scannedCoverDraft, setScannedCoverDraft] = useState<ScannedBookDraft | null>(null);
 
   const [aiBatchOpen, setAiBatchOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [coverScannerOpen, setCoverScannerOpen] = useState(false);
+  const [coverScannerMode, setCoverScannerMode] = useState<CoverScanMode>("auto");
   const [listsOpen, setListsOpen] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [herancaImportOpen, setHerancaImportOpen] = useState(false);
@@ -337,6 +344,7 @@ export default function App() {
           formOpen ||
           aiBatchOpen ||
           scannerOpen ||
+          coverScannerOpen ||
           listsOpen ||
           columnsOpen ||
           herancaImportOpen ||
@@ -363,6 +371,7 @@ export default function App() {
     formOpen,
     aiBatchOpen,
     scannerOpen,
+    coverScannerOpen,
     listsOpen,
     columnsOpen,
     herancaImportOpen,
@@ -788,6 +797,11 @@ export default function App() {
                 setFormInitialTab("basico");
                 setFormOpen(true);
               }}
+              onOpenCoverScanner={() => {
+                if (!requireAuth("escanear capas para cadastrar obras")) return;
+                setCoverScannerMode("auto");
+                setCoverScannerOpen(true);
+              }}
               onOpenAiBatch={() => {
                 if (!requireAuth("enriquecer o acervo com IA")) return;
                 setAiBatchOpen(true);
@@ -1058,6 +1072,8 @@ export default function App() {
         initialTab={formInitialTab}
         scannedIsbn={scannedIsbn}
         onClearScannedIsbn={() => setScannedIsbn(null)}
+        scannedDraft={scannedCoverDraft}
+        onClearScannedDraft={() => setScannedCoverDraft(null)}
         allBooks={books}
         dropdownLists={dropdownLists}
         onClose={() => setFormOpen(false)}
@@ -1083,6 +1099,111 @@ export default function App() {
         }}
         onCreateDropdownOption={(cat, val) => void saveDropdownOption(cat, val)}
         onOpenBarcodeScanner={() => setScannerOpen(true)}
+        onOpenCoverScanner={() => {
+          setCoverScannerMode("single");
+          setCoverScannerOpen(true);
+        }}
+        onNotify={notify}
+      />
+
+      <CoverScannerModal
+        open={coverScannerOpen}
+        initialMode={coverScannerMode}
+        allBooks={books}
+        allowedGenres={[...new Set([...STANDARD_LITERARY_GENRES, ...(dropdownLists.generos_literarios || [])])]}
+        onClose={() => setCoverScannerOpen(false)}
+        onReviewInForm={(draft) => {
+          setCoverScannerOpen(false);
+          setEditingBook(null);
+          setFormInitialTab("basico");
+          setScannedCoverDraft(draft);
+          setFormOpen(true);
+        }}
+        onSaveBooks={async (entries) => {
+          if (!requireAuth("cadastrar obras pela capa")) return;
+          let createdCount = 0;
+          let updatedCount = 0;
+
+          for (const { draft, targetExistingBookId, aquisicao } of entries) {
+            const raw_data: Record<string, unknown> = {
+              Tradutor: draft.tradutor,
+              País: draft.pais,
+              "País de publicação da obra original": draft.pais,
+              "Ano de Publicação": draft.ano_pub,
+              Selo: draft.selo,
+              "Grupo editorial": draft.grupo,
+              Coleção: draft.colecao,
+              Formato: draft.formato,
+              Aquisição: aquisicao,
+              "Gênero do autor": draft.genero_autor,
+              Sinopse: draft.synopsis,
+              "Classificação literária": draft.genre,
+              "Categoria literária": draft.genre,
+              Gênero: draft.genre,
+            };
+
+            if (targetExistingBookId) {
+              const existing = booksById.get(targetExistingBookId);
+              const mergedPatch: Record<string, unknown> = {
+                aquisicao,
+                "raw_data.Aquisição": aquisicao,
+              };
+              if (draft.isbn && !existing?.isbn) mergedPatch.isbn = draft.isbn;
+              if (draft.cover_url && !existing?.cover_url) mergedPatch.cover_url = draft.cover_url;
+              if (draft.pages && !existing?.pages) mergedPatch.pages = draft.pages;
+              if (draft.selo && !existing?.selo) mergedPatch["raw_data.Selo"] = draft.selo;
+              if (draft.grupo && !existing?.grupo) {
+                mergedPatch["raw_data.Grupo editorial"] = draft.grupo;
+                mergedPatch.publisher = draft.grupo;
+              }
+              if (draft.formato && !existing?.formato) mergedPatch["raw_data.Formato"] = draft.formato;
+              if (draft.tradutor && !existing?.tradutor) mergedPatch["raw_data.Tradutor"] = draft.tradutor;
+              if (draft.pais && !existing?.pais) {
+                mergedPatch.pais = draft.pais;
+                mergedPatch["raw_data.País"] = draft.pais;
+              }
+              if (draft.genre && !existing?.genre) {
+                mergedPatch.genre = draft.genre;
+                mergedPatch["raw_data.Classificação literária"] = draft.genre;
+              }
+              if (draft.synopsis && !existing?.synopsis) {
+                mergedPatch.synopsis = draft.synopsis;
+                mergedPatch["raw_data.Sinopse"] = draft.synopsis;
+              }
+              if (draft.ano_pub && !existing?.ano_pub) {
+                mergedPatch["raw_data.Ano de Publicação"] = draft.ano_pub;
+              }
+              await mergeBookFields(targetExistingBookId, mergedPatch);
+              updatedCount++;
+            } else {
+              const payload: Record<string, unknown> = {
+                title: draft.title,
+                isbn: draft.isbn,
+                pais: draft.pais,
+                authors: draft.authors,
+                genre: draft.genre,
+                publisher: draft.grupo || draft.selo,
+                colecao: draft.colecao,
+                pages: draft.pages,
+                cover_url: draft.cover_url,
+                status: "Aguardando",
+                aquisicao,
+                synopsis: draft.synopsis,
+                raw_data: {
+                  ...raw_data,
+                  Status: "Aguardando",
+                },
+              };
+              await saveBookRecord(payload, null);
+              createdCount++;
+            }
+          }
+
+          const parts: string[] = [];
+          if (createdCount > 0) parts.push(`${createdCount} nova${createdCount === 1 ? "" : "s"}`);
+          if (updatedCount > 0) parts.push(`${updatedCount} atualizada${updatedCount === 1 ? "" : "s"} sem duplicar`);
+          notify("success", "Acervo atualizado via leitura de capa", parts.join(" · "));
+        }}
         onNotify={notify}
       />
 
