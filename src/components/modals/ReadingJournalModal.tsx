@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import confetti from "canvas-confetti";
 import { Award, Flame, PlusCircle, Trash2 } from "lucide-react";
+import { AppIcon } from "../ui/AppIcon";
 import { ModalShell } from "../ui/ModalShell";
 import {
   calculateReadingStreak,
@@ -129,6 +130,7 @@ export function ReadingJournalModal({
       open={Boolean(book)}
       onClose={onClose}
       maxWidthClass="max-w-2xl"
+      icon={<AppIcon name="progresso" size="lg" />}
       title="Diário de Leitura & Conquistas"
       subtitle={`${book.title} · ${book.authors || "Autor não informado"}`}
     >

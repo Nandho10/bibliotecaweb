@@ -1,10 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  BarChart3,
-  BookOpen,
-  Compass,
   Eye,
-  Hourglass,
   LogIn,
   LogOut,
   Moon,
@@ -12,6 +8,7 @@ import {
   User as UserIcon,
 } from "lucide-react";
 import type { User } from "firebase/auth";
+import { AppIcon, type AppIconName } from "../ui/AppIcon";
 import { SlidingTabs } from "../ui/SlidingTabs";
 import { DropdownMenu } from "../ui/DropdownMenu";
 import type { ViewMode } from "../../types/book";
@@ -75,11 +72,11 @@ export function TopHeader({
       ? `${totalCount}`
       : `${filteredCount}/${totalCount}`;
 
-  const mobileNavItems: Array<{ value: PrimarySection; label: string; icon: typeof BookOpen }> = [
-    { value: "shelf", label: "Estante", icon: BookOpen },
-    { value: "stats", label: "Estatísticas", icon: BarChart3 },
-    { value: "insights", label: "Inteligência", icon: Compass },
-    { value: "heranca", label: "Herança", icon: Hourglass },
+  const mobileNavItems: Array<{ value: PrimarySection; label: string; icon: AppIconName }> = [
+    { value: "shelf", label: "Estante", icon: "acervo" },
+    { value: "stats", label: "Estatísticas", icon: "estatisticas" },
+    { value: "insights", label: "Inteligência", icon: "explorar" },
+    { value: "heranca", label: "Herança", icon: "progresso" },
   ];
 
   return (
@@ -98,9 +95,11 @@ export function TopHeader({
               onClick={() => onSelectSection("cards")}
               className="group flex min-w-0 items-center gap-2.5 text-left cursor-pointer rounded-xl"
             >
-              <span className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-[#14171A] text-[var(--accent-gold)] shadow-[0_2px_10px_rgba(15,20,25,0.18)] transition-transform duration-200 group-hover:scale-[1.03]">
-                <BookOpen className="h-4 w-4 sm:h-[18px] sm:w-[18px]" strokeWidth={1.85} />
-              </span>
+              <AppIcon
+                name="acervo"
+                size="xl"
+                className="h-9 w-9 sm:h-10 sm:w-10 shadow-[0_2px_10px_rgba(15,20,25,0.16)] transition-transform duration-200 group-hover:scale-[1.04]"
+              />
               <div className="min-w-0">
                 <h1 className="font-serif-editorial truncate text-[17px] sm:text-[21px] font-semibold leading-none tracking-[-0.025em] text-[var(--ink-primary)]">
                   Minha Biblioteca
@@ -127,7 +126,7 @@ export function TopHeader({
                   value: "shelf",
                   label: (
                     <>
-                      <BookOpen className="h-3.5 w-3.5" />
+                      <AppIcon name="acervo" size="sm" />
                       <span>Estante</span>
                     </>
                   ),
@@ -136,7 +135,7 @@ export function TopHeader({
                   value: "stats",
                   label: (
                     <>
-                      <BarChart3 className="h-3.5 w-3.5" />
+                      <AppIcon name="estatisticas" size="sm" />
                       <span>Estatísticas</span>
                     </>
                   ),
@@ -145,7 +144,7 @@ export function TopHeader({
                   value: "insights",
                   label: (
                     <>
-                      <Compass className="h-3.5 w-3.5" />
+                      <AppIcon name="explorar" size="sm" />
                       <span>Inteligência</span>
                     </>
                   ),
@@ -154,7 +153,7 @@ export function TopHeader({
                   value: "heranca",
                   label: (
                     <>
-                      <Hourglass className="h-3.5 w-3.5 text-[var(--accent-gold)]" />
+                      <AppIcon name="progresso" size="sm" />
                       <span>Herança 35 Anos</span>
                     </>
                   ),
@@ -276,7 +275,7 @@ export function TopHeader({
         className="header-glass fixed inset-x-0 bottom-0 z-30 border-t border-[var(--border-hairline)] md:hidden"
       >
         <div className="grid grid-cols-4 px-1 py-1">
-          {mobileNavItems.map(({ value, label, icon: Icon }) => {
+          {mobileNavItems.map(({ value, label, icon }) => {
             const active = activePrimary === value;
             return (
               <button
@@ -284,16 +283,16 @@ export function TopHeader({
                 type="button"
                 aria-current={active ? "page" : undefined}
                 onClick={() => handlePrimaryChange(value)}
-                className={`btn-press flex min-h-[46px] flex-col items-center justify-center gap-0.5 rounded-xl px-1 text-[11px] font-semibold cursor-pointer ${
+                className={`btn-press flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-xl px-1 text-[11px] font-semibold cursor-pointer ${
                   active
                     ? "bg-[var(--accent-pine-soft)] text-[var(--accent-pine)]"
                     : "text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
                 }`}
               >
-                <Icon
-                  className={`h-4 w-4 ${
-                    value === "heranca" && !active ? "text-[var(--accent-gold)]" : ""
-                  }`}
+                <AppIcon
+                  name={icon}
+                  size="sm"
+                  className={active ? "scale-105" : "opacity-90"}
                 />
                 <span className="truncate">{label}</span>
               </button>

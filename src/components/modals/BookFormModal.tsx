@@ -15,6 +15,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { AppIcon } from "../ui/AppIcon";
 import { ModalShell } from "../ui/ModalShell";
 import { SlidingTabs } from "../ui/SlidingTabs";
 import { TagCombobox } from "../ui/TagCombobox";
@@ -954,6 +955,7 @@ export function BookFormModal({
       open={open}
       onClose={onClose}
       maxWidthClass="max-w-4xl"
+      icon={<AppIcon name="cadastro" size="lg" />}
       title={editingBook ? "Editar Livro" : mergeTarget ? "Atualizar Livro Existente" : "Novo Livro"}
       subtitle={
         editingBook

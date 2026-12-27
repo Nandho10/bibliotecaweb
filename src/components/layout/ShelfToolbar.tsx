@@ -18,7 +18,6 @@ import {
   ListOrdered,
   LogIn,
   MoreHorizontal,
-  Plus,
   Search,
   Settings2,
   Share2,
@@ -28,6 +27,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { AppIcon } from "../ui/AppIcon";
 import { SlidingTabs } from "../ui/SlidingTabs";
 import { DropdownMenu } from "../ui/DropdownMenu";
 import type {
@@ -373,7 +373,7 @@ export function ShelfToolbar({
     <section aria-label="Controles da estante" className="space-y-2.5">
       {/* Row 1: Unified Borderless Command Bar (Search + Filters + Sort/Group + View Mode + Primary CTA) */}
       <div className="flex flex-wrap items-center gap-2">
-        <div className="flex min-w-0 flex-1 items-center gap-2">
+        <div className="flex min-w-[260px] flex-1 items-center gap-2">
           {/* Primary Search */}
           <div className="relative min-w-[160px] flex-1">
             <Search
@@ -457,7 +457,7 @@ export function ShelfToolbar({
         </div>
 
         {/* Sort + Group + View Switcher + Desktop CTA Cluster */}
-        <div className="flex w-full sm:w-auto items-center justify-between sm:justify-start gap-2">
+        <div className="flex w-full sm:w-auto flex-wrap items-center justify-between sm:justify-start gap-2">
           <label
             className={`inline-flex h-10 min-w-0 flex-1 sm:flex-none items-center gap-1.5 rounded-xl px-3 text-xs text-[var(--ink-muted)] focus-within:border-[var(--accent-gold)] focus-within:ring-2 focus-within:ring-[var(--accent-gold)]/35 ${surfaceControlClass}`}
           >
@@ -599,9 +599,9 @@ export function ShelfToolbar({
                 type="button"
                 onClick={onNewBook}
                 title="Cadastrar nova obra (atalho: N)"
-                className="btn-press inline-flex h-10 items-center gap-1.5 rounded-xl bg-[var(--accent-pine)] px-3.5 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_2px_10px_rgba(25,93,76,0.22)] hover:bg-[var(--accent-pine-hover)] cursor-pointer"
+                className="btn-press inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--accent-pine)] pl-2.5 pr-3.5 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_2px_10px_rgba(25,93,76,0.22)] hover:bg-[var(--accent-pine-hover)] cursor-pointer"
               >
-                <Plus className="h-4 w-4" strokeWidth={2.2} />
+                <AppIcon name="cadastro" size="sm" className="ring-white/25" />
                 <span>Novo Livro</span>
               </button>
             ) : (
@@ -745,9 +745,9 @@ export function ShelfToolbar({
           <button
             type="button"
             onClick={onNewBook}
-            className="btn-press inline-flex items-center gap-1 rounded-full bg-[var(--accent-pine)] px-2.5 py-1 text-[11px] font-bold text-white cursor-pointer"
+            className="btn-press inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-pine)] pl-1.5 pr-3 py-1 text-[11px] font-bold text-white cursor-pointer"
           >
-            <Plus className="h-3 w-3" />
+            <AppIcon name="cadastro" size="xs" className="ring-white/25" />
             <span>Novo Livro</span>
           </button>
         ) : (

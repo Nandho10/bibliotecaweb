@@ -8,6 +8,7 @@ import {
   ListOrdered,
   Sparkles,
 } from "lucide-react";
+import { AppIcon } from "../ui/AppIcon";
 import {
   formatCurrencyBRL,
   getBookHerancaYearNum,
@@ -84,17 +85,20 @@ export function HerancaView({
       {/* Hero Banner */}
       <section className="rounded-2xl border border-[var(--accent-gold)]/45 bg-[#181C20] p-6 text-[#F6F3EC] shadow-md">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="max-w-2xl">
-            <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-[var(--accent-gold)]">
-              <Hourglass className="h-4 w-4" />
-              Jornada 35 Anos · 2026–2061
+          <div className="flex max-w-2xl items-start gap-3.5">
+            <AppIcon name="progresso" size="2xl" className="mt-0.5 ring-white/20" />
+            <div>
+              <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-[var(--accent-gold)]">
+                <Hourglass className="h-4 w-4" />
+                Jornada 35 Anos · 2026–2061
+              </div>
+              <h2 className="font-serif-editorial mt-1 text-2xl sm:text-3xl font-bold text-white">
+                Biblioteca de Herança Familiar
+              </h2>
+              <p className="mt-1.5 text-xs sm:text-sm text-white/75 leading-relaxed">
+                840 obras curadas em 7 fases para atravessar gerações — acompanhando aquisições, selos de qualidade física e o Livro-Tombo da família.
+              </p>
             </div>
-            <h2 className="font-serif-editorial mt-1 text-2xl sm:text-3xl font-bold text-white">
-              Biblioteca de Herança Familiar
-            </h2>
-            <p className="mt-1.5 text-xs sm:text-sm text-white/75 leading-relaxed">
-              840 obras curadas em 7 fases para atravessar gerações — acompanhando aquisições, selos de qualidade física e o Livro-Tombo da família.
-            </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <button

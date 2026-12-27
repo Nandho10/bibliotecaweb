@@ -7,6 +7,7 @@ interface ModalShellProps {
   onClose: () => void;
   title: ReactNode;
   subtitle?: ReactNode;
+  icon?: ReactNode;
   maxWidthClass?: string;
   headerExtra?: ReactNode;
   footer?: ReactNode;
@@ -23,6 +24,7 @@ export function ModalShell({
   onClose,
   title,
   subtitle,
+  icon,
   maxWidthClass = "max-w-3xl",
   headerExtra,
   footer,
@@ -83,13 +85,16 @@ export function ModalShell({
         className={`t-modal ${stateClass} relative flex max-h-[92vh] w-full ${maxWidthClass} flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-primary)] shadow-2xl`}
       >
         <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 py-4">
-          <div className="min-w-0">
-            <h2 className="font-serif-editorial text-lg sm:text-xl font-bold leading-tight text-[var(--ink-primary)]">
-              {title}
-            </h2>
-            {subtitle && (
-              <div className="mt-0.5 text-xs sm:text-sm text-[var(--ink-muted)]">{subtitle}</div>
-            )}
+          <div className="flex min-w-0 items-center gap-3">
+            {icon && <div className="shrink-0">{icon}</div>}
+            <div className="min-w-0">
+              <h2 className="font-serif-editorial text-lg sm:text-xl font-bold leading-tight text-[var(--ink-primary)]">
+                {title}
+              </h2>
+              {subtitle && (
+                <div className="mt-0.5 text-xs sm:text-sm text-[var(--ink-muted)]">{subtitle}</div>
+              )}
+            </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {headerExtra}

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { collection, doc, serverTimestamp, writeBatch } from "firebase/firestore";
 import { Html5Qrcode, Html5QrcodeScannerState, Html5QrcodeSupportedFormats } from "html5-qrcode";
 import { Camera, CheckCircle2, Hourglass, Image as ImageIcon, Lightbulb, Plus, Trash2 } from "lucide-react";
+import { AppIcon } from "../ui/AppIcon";
 import { ModalShell } from "../ui/ModalShell";
 import { TABLE_COLUMNS } from "../views/TableView";
 import { HERANCA_PLAN_DATA } from "../../data/herancaPlan";
@@ -206,6 +207,7 @@ export function BarcodeScannerModal({
       open={open}
       onClose={onClose}
       maxWidthClass="max-w-md"
+      icon={<AppIcon name="cadastro" size="lg" />}
       title="Leitor de Código de Barras (ISBN)"
       subtitle="Aponte a câmera para o código EAN-13 no verso do livro."
     >

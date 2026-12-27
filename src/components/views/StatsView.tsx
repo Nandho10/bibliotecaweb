@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { BookOpen, Globe2, Layers, Pencil, Trophy, Users } from "lucide-react";
+import { AppIcon } from "../ui/AppIcon";
 import { CountryBadge } from "../ui/CountryBadge";
 import { parsePageNumber } from "../../lib/bookUtils";
 import type { Book } from "../../types/book";
@@ -111,17 +112,20 @@ export function StatsView({ books }: StatsViewProps) {
       {/* Annual Reading Challenge Banner */}
       <section className="rounded-2xl border border-[var(--accent-gold)]/35 bg-[#181C20] p-6 text-[#F6F3EC] shadow-md">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-[var(--accent-gold)]">
-              <Trophy className="h-4 w-4" />
-              Desafio de Leitura {currentYear}
+          <div className="flex items-start gap-3.5">
+            <AppIcon name="estatisticas" size="2xl" className="mt-0.5 ring-white/20" />
+            <div>
+              <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-widest text-[var(--accent-gold)]">
+                <Trophy className="h-4 w-4" />
+                Desafio de Leitura {currentYear}
+              </div>
+              <h2 className="font-serif-editorial mt-1 text-2xl font-bold text-white">
+                {stats.booksReadThisYear} de {readingGoal} livros concluídos
+              </h2>
+              <p className="mt-1 text-xs text-white/70 tabular-nums">
+                {stats.pagesReadThisYear.toLocaleString("pt-BR")} páginas lidas neste ciclo
+              </p>
             </div>
-            <h2 className="font-serif-editorial mt-1 text-2xl font-bold text-white">
-              {stats.booksReadThisYear} de {readingGoal} livros concluídos
-            </h2>
-            <p className="mt-1 text-xs text-white/70 tabular-nums">
-              {stats.pagesReadThisYear.toLocaleString("pt-BR")} páginas lidas neste ciclo
-            </p>
           </div>
 
           {editingGoal ? (

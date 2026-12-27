@@ -13,6 +13,7 @@ import {
   Star,
   Trash2,
 } from "lucide-react";
+import { AppIcon } from "../ui/AppIcon";
 import { BookCover } from "../ui/BookCover";
 import { CountryBadge } from "../ui/CountryBadge";
 import { AccordionSection } from "../ui/AccordionSection";
@@ -141,10 +142,7 @@ export function CardsView({
       <section aria-label="Lendo agora" className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <span className="relative flex h-2 w-2" aria-hidden="true">
-              <span className="absolute inline-flex h-full w-full animate-ping motion-reduce:animate-none rounded-full bg-[var(--accent-gold)] opacity-55" />
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-[var(--accent-gold)]" />
-            </span>
+            <AppIcon name="progresso" size="md" />
             <h2 className="font-serif-editorial text-[17px] font-semibold tracking-[-0.02em] text-[var(--ink-primary)]">
               Lendo agora
             </h2>

@@ -10,6 +10,7 @@ import {
   Sparkles,
   Star,
 } from "lucide-react";
+import { AppIcon } from "../ui/AppIcon";
 import { BookCover } from "../ui/BookCover";
 import { getNotaWeight, parsePageNumber } from "../../lib/bookUtils";
 import type { Book } from "../../types/book";
@@ -368,14 +369,17 @@ export function InsightsView({
       {/* Reading Oracle */}
       <section className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--accent-pine)]">
-              <Compass className="h-4 w-4" />
-              Oráculo de Leitura
+          <div className="flex items-center gap-3">
+            <AppIcon name="explorar" size="lg" />
+            <div>
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[var(--accent-pine)]">
+                <Compass className="h-4 w-4" />
+                Oráculo de Leitura
+              </div>
+              <h3 className="font-serif-editorial mt-0.5 text-xl font-bold text-[var(--ink-primary)]">
+                O que ler agora?
+              </h3>
             </div>
-            <h3 className="font-serif-editorial mt-0.5 text-xl font-bold text-[var(--ink-primary)]">
-              O que ler agora?
-            </h3>
           </div>
           <button
             type="button"
