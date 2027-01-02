@@ -1150,3 +1150,270 @@ def scan_books_from_image(payload: Dict[str, Any]) -> Dict[str, Any]:
         "scene_summary": _clean_string(parsed.get("scene_summary")),
         "books": sanitized_books,
     }
+
+
+def _build_difficulty_schema() -> Dict[str, Any]:
+    item_schema: Dict[str, Any] = {
+        "type": "object",
+        "properties": {
+            "bookId": {
+                "type": "string",
+                "description": "ID exato do livro recebido na entrada.",
+            },
+            "linguagem": {
+                "type": "integer",
+                "description": "Nota de 0 a 4: 0 atual e simples, 1 clara e cuidada, 2 clássica/formal, 3 muito elaborada, 4 arcaica, em verso ou muito elaborada.",
+            },
+            "estrutura": {
+                "type": "integer",
+                "description": "Nota de 0 a 3: 0 linear, 1 poucos desvios/flashbacks, 2 múltiplas vozes/saltos, 3 fragmentada, muitos narradores ou experimental.",
+            },
+            "densidade": {
+                "type": "integer",
+                "description": "Nota de 0 a 3: 0 entretenimento leve, 1 reflexão leve, 2 temas densos, 3 filosófica ou exigindo muito contexto histórico/cultural.",
+            },
+            "alertas": {
+                "type": "array",
+                "items": {"type": "string"},
+                "description": (
+                    "Alertas de maturidade de conteúdo (não somam pontos). Use APENAS quando realmente presentes na obra, "
+                    "preferindo termos como: 'Violência', 'Sexo', 'Suicídio', 'Terror intenso', 'Drogas', 'Linguagem explícita'. "
+                    "Retorne [] se não houver alertas relevantes."
+                ),
+            },
+            "serie": {
+                "type": "string",
+                "description": "Nome canônico da série em português se a obra fizer parte de uma série numerada (ex.: 'Harry Potter', 'O Senhor dos Anéis', 'Percy Jackson e os Olimpianos', 'As Crônicas de Gelo e Fogo'). Vazio '' se livro independente.",
+            },
+            "serie_ordem": {
+                "type": "integer",
+                "description": "Ordem numérica do livro na série (1, 2, 3...) ou 0 se livro independente.",
+            },
+            "categoria": {
+                "type": "string",
+                "enum": ["trilha", "infantil", "consulta"],
+                "description": (
+                    "'trilha' para obras literárias/narrativas ou não-ficção narrativa da trilha; "
+                    "'infantil' para livros infantis leves opcionais (ex.: O Menino Maluquinho, Peter Pan, Monteiro Lobato infantil); "
+                    "'consulta' para dicionários, atlas, gramáticas, manuais técnicos, autoajuda/finanças práticas ou guias de referência."
+                ),
+            },
+            "porque_agora": {
+                "type": "string",
+                "description": "Frase muito curta em português (até 9 palavras) explicando o atrativo da obra na trilha (ex.: 'Porta de entrada para García Márquez', 'Clássico enxuto em capítulos curtos').",
+            },
+        },
+        "required": [
+            "bookId",
+            "linguagem",
+            "estrutura",
+            "densidade",
+            "alertas",
+            "serie",
+            "serie_ordem",
+            "categoria",
+            "porque_agora",
+        ],
+    }
+
+    return {
+        "type": "object",
+        "properties": {
+            "ratings": {
+                "type": "array",
+                "items": item_schema,
+                "description": "Uma avaliação por livro enviado na entrada, preservando exatamente o bookId.",
+            }
+        },
+        "required": ["ratings"],
+    }
+
+
+def _clamp_int(val: Any, low: int, high: int, default: int = 0) -> int:
+    try:
+        num = int(round(float(val)))
+        return max(low, min(high, num))
+    except (TypeError, ValueError):
+        return default
+
+
+def rate_books_difficulty(payload: Dict[str, Any]) -> Dict[str, Any]:
+    api_key = get_gemini_api_key()
+    if not api_key:
+        raise RuntimeError(
+            "Chave GEMINI_API_KEY não configurada no servidor. "
+            "Configure a variável de ambiente GEMINI_API_KEY na Vercel (ou no arquivo .env local)."
+        )
+
+    raw_books = payload.get("books")
+    if not isinstance(raw_books, list) or len(raw_books) == 0:
+        # Also allow single-book shorthand payload
+        if payload.get("title"):
+            raw_books = [payload]
+        else:
+            raise ValueError("Envie ao menos um livro com título para avaliação de dificuldade.")
+
+    books_input: List[Dict[str, Any]] = []
+    for idx, item in enumerate(raw_books[:15]):
+        if not isinstance(item, dict):
+            continue
+        title = _clean_string(item.get("title"))
+        if not title:
+            continue
+        books_input.append({
+            "bookId": _clean_string(item.get("bookId") or item.get("id")) or f"book_{idx}",
+            "title": title,
+            "authors": _clean_string(item.get("authors")),
+            "pages": _clean_string(item.get("pages")),
+            "genre": _clean_string(item.get("genre")),
+            "synopsis": _clean_string(item.get("synopsis"))[:350],
+        })
+
+    if not books_input:
+        raise ValueError("Nenhum livro válido com título foi informado.")
+
+    system_instruction = (
+        "Você é um curador literário especialista em formação de leitores e nivelamento de leitura.\n"
+        "Avalie cada livro segundo a rubrica exata de 3 critérios subjetivos (a extensão por páginas é calculada automaticamente pelo app):\n"
+        "- linguagem (0 a 4): 0 = atual e simples; 1 = clara/moderna; 2 = clássica/formal; 3 = muito elaborada/densa; 4 = arcaica, em verso ou altamente erudita.\n"
+        "- estrutura (0 a 3): 0 = linear; 1 = poucos flashbacks/duas vozes; 2 = múltiplos narradores/saltos; 3 = fragmentada, experimental ou labiríntica.\n"
+        "- densidade (0 a 3): 0 = entretenimento; 1 = reflexão acessível; 2 = temas densos/psicológicos/sociais; 3 = filosófica ou exige muito contexto.\n"
+        "CALIBRAÇÃO DE REFERÊNCIA:\n"
+        "- 'Harry Potter e a pedra filosofal': linguagem=0, estrutura=0, densidade=0 (com 263p => +1 extensão = 1 pt => nível 1).\n"
+        "- 'A Morte de Ivan Ilitch': linguagem=1, estrutura=0, densidade=2 (com 112p => +0 = 3 pts => nível 2).\n"
+        "- 'Cem Anos de Solidão': linguagem=2, estrutura=3, densidade=2 (com 448p => +2 = 9 pts => nível 5).\n"
+        "- 'Ilíada' / 'Odisseia' / 'Ulisses': linguagem=4, estrutura=2 ou 3, densidade=3 (nível 6).\n"
+        "SEPARAÇÃO DE CATEGORIA:\n"
+        "- 'infantil': literatura infantil leve opcional (ex.: O Menino Maluquinho, Peter Pan, Reinações de Narizinho).\n"
+        "- 'consulta': dicionários, atlas, gramáticas, guias, Bíblia, livros de finanças práticas/autoajuda/estudo técnico.\n"
+        "- 'trilha': demais romances, contos, clássicos, fantasia, suspense, biografias narrativas, ensaios literários.\n"
+        "Retorne exatamente um objeto em 'ratings' para cada livro enviado, preservando o 'bookId'."
+    )
+
+    user_prompt = (
+        "Classifique os livros abaixo para a Trilha de Leitura:\n"
+        + json.dumps(books_input, ensure_ascii=False, indent=2)
+    )
+
+    schema = _build_difficulty_schema()
+    candidate_models = get_candidate_models()
+    deadline = time.monotonic() + OVERALL_BUDGET_SECONDS
+
+    client = genai.Client(
+        api_key=api_key,
+        http_options=types.HttpOptions(
+            timeout=SCAN_CALL_TIMEOUT_MS,
+            retry_options=types.HttpRetryOptions(attempts=1),
+        ),
+    )
+
+    parsed: Optional[Dict[str, Any]] = None
+    used_model = candidate_models[0]
+    error_statuses: List[Optional[int]] = []
+    last_error: Optional[Exception] = None
+
+    for candidate in candidate_models:
+        if time.monotonic() >= deadline:
+            break
+        try:
+            kwargs: Dict[str, Any] = {
+                "model": candidate,
+                "input": user_prompt,
+                "system_instruction": system_instruction,
+                "response_format": {
+                    "type": "text",
+                    "mime_type": "application/json",
+                    "schema": schema,
+                },
+                "store": False,
+            }
+            gen_cfg = _generation_config_for_model(candidate)
+            if gen_cfg:
+                kwargs["generation_config"] = gen_cfg
+
+            interaction = client.interactions.create(**kwargs)
+            output_text = getattr(interaction, "output_text", None) or ""
+            parsed = _extract_json_from_text(output_text)
+            used_model = candidate
+            break
+        except Exception as err:
+            status = _get_error_status(err)
+            last_error = err
+            error_statuses.append(status)
+            logger.warning("Gemini difficulty rating failed on %s (status=%s): %s", candidate, status, err)
+            if _is_auth_error(err, status):
+                raise AiServiceError(
+                    "Chave GEMINI_API_KEY inválida ou sem permissão.",
+                    code="AI_AUTH_ERROR",
+                    http_status=401,
+                ) from err
+
+    if parsed is None:
+        non_none = [s for s in error_statuses if s is not None]
+        if non_none and all(s == 429 for s in non_none):
+            raise AiServiceError(
+                "Limite de requisições da API Gemini atingido no momento. Aguarde alguns instantes e tente novamente.",
+                code="AI_QUOTA_EXCEEDED",
+                http_status=429,
+            )
+        if any(s in (500, 502, 503) for s in non_none) or (
+            last_error is not None and _is_unavailable_error(last_error, _get_error_status(last_error))
+        ):
+            raise AiServiceError(
+                "Os servidores da IA Gemini estão temporariamente sobrecarregados (503). Tente novamente em instantes.",
+                code="AI_OVERLOADED",
+                http_status=503,
+            )
+        if last_error is not None and _is_timeout_error(last_error, _get_error_status(last_error)):
+            raise AiServiceError(
+                "A consulta à IA Gemini excedeu o tempo limite. Tente um lote menor.",
+                code="AI_TIMEOUT",
+                http_status=504,
+            )
+        raise AiServiceError(
+            f"Erro ao classificar livros com a IA Gemini: {last_error or 'nenhum modelo respondeu'}",
+            code="AI_ERROR",
+            http_status=502,
+        )
+
+    raw_ratings = parsed.get("ratings")
+    if not isinstance(raw_ratings, list):
+        raw_ratings = []
+
+    sanitized: List[Dict[str, Any]] = []
+    for item in raw_ratings:
+        if not isinstance(item, dict):
+            continue
+        raw_alerts = item.get("alertas")
+        alerts = (
+            [_clean_string(a) for a in raw_alerts if _clean_string(a)]
+            if isinstance(raw_alerts, list)
+            else []
+        )
+        raw_cat = _clean_string(item.get("categoria")).lower()
+        categoria = raw_cat if raw_cat in {"trilha", "infantil", "consulta"} else "trilha"
+        serie = _clean_string(item.get("serie"))
+        raw_order = item.get("serie_ordem")
+        try:
+            order_int = int(raw_order) if raw_order is not None else 0
+        except (TypeError, ValueError):
+            order_int = 0
+        serie_ordem = order_int if (serie and order_int > 0) else None
+
+        sanitized.append({
+            "bookId": _clean_string(item.get("bookId")),
+            "linguagem": _clamp_int(item.get("linguagem"), 0, 4, 1),
+            "estrutura": _clamp_int(item.get("estrutura"), 0, 3, 0),
+            "densidade": _clamp_int(item.get("densidade"), 0, 3, 1),
+            "alertas": alerts[:6],
+            "serie": serie,
+            "serie_ordem": serie_ordem,
+            "categoria": categoria,
+            "porque_agora": _clean_string(item.get("porque_agora"))[:120],
+        })
+
+    return {
+        "ok": True,
+        "model": used_model,
+        "ratings": sanitized,
+    }

@@ -7,7 +7,7 @@ import { CardsView } from "./components/views/CardsView";
 import { CoversView } from "./components/views/CoversView";
 import { TABLE_COLUMNS, TableView } from "./components/views/TableView";
 import { StatsView } from "./components/views/StatsView";
-import { InsightsView } from "./components/views/InsightsView";
+import { TrilhaView } from "./components/views/TrilhaView";
 import { HerancaView } from "./components/views/HerancaView";
 import { BookDetailsModal } from "./components/modals/BookDetailsModal";
 import { BookFormModal } from "./components/modals/BookFormModal";
@@ -115,8 +115,10 @@ function readInitialUrlState(): {
   filters: SidebarFilterState;
 } {
   const params = new URLSearchParams(window.location.search);
-  const rawView = params.get("view") as ViewMode | null;
-  const validViews: ViewMode[] = ["cards", "covers", "table", "stats", "insights", "heranca"];
+  const rawViewParam = params.get("view");
+  const normalizedView = rawViewParam === "insights" ? "trilha" : rawViewParam;
+  const rawView = normalizedView as ViewMode | null;
+  const validViews: ViewMode[] = ["cards", "covers", "table", "stats", "trilha", "heranca"];
   const view: ViewMode = rawView && validViews.includes(rawView) ? rawView : "cards";
 
   const sort = (params.get("sort") as SortOption | null) || "recentes";
@@ -146,6 +148,8 @@ export default function App() {
     books,
     loading,
     dropdownLists,
+    readingTrailConfig,
+    saveReadingTrailConfig,
     saveDropdownOption,
     updateDropdownCategory,
     saveBookRecord,
@@ -223,7 +227,7 @@ export default function App() {
   const [formOpen, setFormOpen] = useState(false);
   const [editingBook, setEditingBook] = useState<Book | null>(null);
   const [formInitialTab, setFormInitialTab] = useState<
-    "basico" | "editoracao" | "classificacao" | "heranca" | "avaliacao"
+    "basico" | "editoracao" | "classificacao" | "trilha" | "heranca" | "avaliacao"
   >("basico");
   const [scannedIsbn, setScannedIsbn] = useState<string | null>(null);
   const [scannedCoverDraft, setScannedCoverDraft] = useState<ScannedBookDraft | null>(null);
@@ -985,10 +989,26 @@ export default function App() {
           </div>
         ) : currentView === "stats" ? (
           <StatsView books={filteredBooks} />
-        ) : currentView === "insights" ? (
-          <InsightsView
+        ) : currentView === "trilha" ? (
+          <TrilhaView
             allBooks={books}
+            isSignedIn={Boolean(user)}
+            trailConfig={readingTrailConfig}
+            onSaveTrailConfig={saveReadingTrailConfig}
             onShowDetails={(b) => setDetailBookId(b.id)}
+            onEditBookTrail={(b) => {
+              if (!requireAuth("ajustar a pontuação na Trilha de Leitura")) return;
+              setEditingBook(b);
+              setFormInitialTab("trilha");
+              setFormOpen(true);
+            }}
+            onOpenJournal={(b) => {
+              if (!requireAuth("registrar no Diário de Leitura")) return;
+              setJournalBookId(b.id);
+            }}
+            onUpdateBook={updateBookFields}
+            onMergeBook={mergeBookFields}
+            onNotify={notify}
             onAddWishlistBook={async (rec) => {
               if (!requireAuth("adicionar livros à Lista de Desejos")) return false;
               try {

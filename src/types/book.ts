@@ -68,8 +68,91 @@ export interface Book {
   heranca_editoras_personalizadas: string | string[];
   heranca_dica_info: HerancaDicaInfo | null;
   heranca_prioridade_compra: number | null;
+  // Trilha de Leitura (4-step difficulty & progression fields)
+  trilha_linguagem: number | null; // 0..4
+  trilha_estrutura: number | null; // 0..3
+  trilha_densidade: number | null; // 0..3
+  trilha_nivel_manual: number | null; // 1..6 (overrides calculated level)
+  trilha_alertas: string[]; // maturity warnings (e.g., violência, sexo, suicídio)
+  trilha_serie: string;
+  trilha_serie_ordem: number | null;
+  trilha_categoria: TrailCategory;
+  trilha_porque_agora: string;
   addedAt: unknown;
   raw_data?: Record<string, unknown>;
+}
+
+export type TrailCategory = "trilha" | "infantil" | "consulta";
+export type StageBookRole = "respiro" | "atual" | "desafio" | "curado";
+export type ProfileBookStatus = "pendente" | "lendo" | "lido" | "abandonado";
+
+export interface TrailStageBook {
+  bookId: string;
+  role: StageBookRole;
+  targetLevel: number;
+  reason?: string;
+}
+
+export interface TrailStageAdjustment {
+  previousLevel: number;
+  nextLevel: number;
+  direction: "up" | "down" | "same";
+  reason: string;
+  goodCount: number;
+  finishedCount: number;
+  abandonedCount: number;
+}
+
+export interface TrailStage {
+  stageNumber: number;
+  readerLevel: number;
+  startedAt: string; // YYYY-MM-DD
+  completedAt?: string; // YYYY-MM-DD
+  source?: "auto" | "planilha" | "manual";
+  books: TrailStageBook[];
+  levelAdjustment?: TrailStageAdjustment;
+}
+
+export interface ReaderProfile {
+  id: string;
+  name: string;
+  isPrimary: boolean;
+  nivelAtual: number; // 1..6
+  paginasPorDia: number;
+  dataInicio: string; // YYYY-MM-DD
+  idade: number | null;
+  alertMode: "alerta" | "bloquear";
+  blockedAlerts: string[];
+  onlyOwnedInStage: boolean;
+  activeStage: TrailStage | null;
+  completedStages: TrailStage[];
+  profileBookStates: Record<string, { status: ProfileBookStatus; nota?: string }>;
+}
+
+export interface ReadingTrailConfig {
+  activeProfileId: string;
+  profiles: ReaderProfile[];
+  updatedAt?: string;
+}
+
+export interface AiDifficultyRatingItem {
+  bookId?: string;
+  linguagem: number;
+  estrutura: number;
+  densidade: number;
+  alertas: string[];
+  serie: string;
+  serie_ordem: number | null;
+  categoria: TrailCategory;
+  porque_agora: string;
+}
+
+export interface AiRateDifficultyResponse {
+  ok: boolean;
+  model?: string;
+  ratings?: AiDifficultyRatingItem[];
+  error?: string;
+  code?: string;
 }
 
 export interface DropdownLists {
@@ -106,7 +189,7 @@ export interface SidebarFilterState {
 
 export type QuickStatusFilter = "all" | "adquirido" | "desejo" | "lendo" | "lido";
 export type FormatFilter = "all" | "Brochura" | "Capa Dura" | "E-book";
-export type ViewMode = "cards" | "covers" | "table" | "stats" | "insights" | "heranca";
+export type ViewMode = "cards" | "covers" | "table" | "stats" | "trilha" | "heranca";
 export type SortOption =
   | "recentes"
   | "antigos"

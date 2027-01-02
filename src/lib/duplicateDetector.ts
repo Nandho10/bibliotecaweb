@@ -494,6 +494,20 @@ export function buildMergedBookPayload(primary: Book, duplicate: Book): Record<s
     return true;
   });
 
+  // Trilha de Leitura fields: prefer primary, fall back to duplicate
+  const trilha_linguagem = primary.trilha_linguagem ?? duplicate.trilha_linguagem ?? null;
+  const trilha_estrutura = primary.trilha_estrutura ?? duplicate.trilha_estrutura ?? null;
+  const trilha_densidade = primary.trilha_densidade ?? duplicate.trilha_densidade ?? null;
+  const trilha_nivel_manual = primary.trilha_nivel_manual ?? duplicate.trilha_nivel_manual ?? null;
+  const trilha_alertas = [...new Set([...(primary.trilha_alertas || []), ...(duplicate.trilha_alertas || [])])];
+  const trilha_serie = pickNonEmpty(primary.trilha_serie, duplicate.trilha_serie);
+  const trilha_serie_ordem = primary.trilha_serie_ordem ?? duplicate.trilha_serie_ordem ?? null;
+  const trilha_categoria =
+    primary.trilha_categoria !== "trilha"
+      ? primary.trilha_categoria
+      : duplicate.trilha_categoria || "trilha";
+  const trilha_porque_agora = pickNonEmpty(primary.trilha_porque_agora, duplicate.trilha_porque_agora);
+
   const raw_data: Record<string, unknown> = {
     ...(duplicate.raw_data || {}),
     ...(primary.raw_data || {}),
@@ -566,6 +580,15 @@ export function buildMergedBookPayload(primary: Book, duplicate: Book): Record<s
     heranca_dica_personalizada,
     heranca_prioridade_personalizada,
     heranca_editoras_personalizadas,
+    trilha_linguagem,
+    trilha_estrutura,
+    trilha_densidade,
+    trilha_nivel_manual,
+    trilha_alertas,
+    trilha_serie,
+    trilha_serie_ordem,
+    trilha_categoria,
+    trilha_porque_agora,
     raw_data,
   };
 }

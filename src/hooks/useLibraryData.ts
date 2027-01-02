@@ -19,7 +19,62 @@ import {
 } from "../lib/bookUtils";
 import { normalizeCountryName, PRELOADED_BOOK_PAIS } from "../data/paises";
 import { resolveBookHerancaDica } from "../data/herancaDicas";
-import type { Book, DropdownLists, HerancaDicaInfo, ReadingSession, ToastMessage } from "../types/book";
+import { createDefaultReadingTrailConfig } from "../lib/readingTrailEngine";
+import type {
+  Book,
+  DropdownLists,
+  HerancaDicaInfo,
+  ReadingSession,
+  ReadingTrailConfig,
+  ToastMessage,
+  TrailCategory,
+} from "../types/book";
+
+const TRAIL_LOCAL_STORAGE_KEY = "readingTrailConfig_v1";
+
+function parseNullableInt(val: unknown, min?: number, max?: number): number | null {
+  if (val === null || val === undefined || val === "") return null;
+  const n = typeof val === "number" ? Math.round(val) : parseInt(String(val), 10);
+  if (Number.isNaN(n)) return null;
+  if (min !== undefined && n < min) return min;
+  if (max !== undefined && n > max) return max;
+  return n;
+}
+
+function parseAlertsArray(val: unknown): string[] {
+  if (Array.isArray(val)) {
+    return val.map((x) => String(x || "").trim()).filter(Boolean);
+  }
+  if (typeof val === "string" && val.trim()) {
+    return val
+      .split(/[,;|]+/)
+      .map((x) => x.trim())
+      .filter(Boolean);
+  }
+  return [];
+}
+
+function parseTrailCategory(val: unknown): TrailCategory {
+  const s = String(val || "").trim().toLowerCase();
+  if (s === "infantil") return "infantil";
+  if (s === "consulta") return "consulta";
+  return "trilha";
+}
+
+function readLocalTrailConfig(): ReadingTrailConfig {
+  try {
+    const raw = localStorage.getItem(TRAIL_LOCAL_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as ReadingTrailConfig;
+      if (parsed && Array.isArray(parsed.profiles) && parsed.profiles.length > 0) {
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore malformed localStorage
+  }
+  return createDefaultReadingTrailConfig();
+}
 
 function normalizeMatchText(s: string): string {
   return s
@@ -133,6 +188,9 @@ export function useLibraryData() {
   const [dropdownLists, setDropdownLists] = useState<DropdownLists>({
     generos_literarios: [...STANDARD_LITERARY_GENRES],
   });
+  const [readingTrailConfig, setReadingTrailConfig] = useState<ReadingTrailConfig>(() =>
+    readLocalTrailConfig()
+  );
 
   useEffect(() => {
     return onAuthStateChanged(auth, (u) => setUser(u));
@@ -270,6 +328,39 @@ export function useLibraryData() {
                   ]),
             heranca_dica_info: null,
             heranca_prioridade_compra: null,
+            trilha_linguagem: parseNullableInt(
+              data.trilha_linguagem ?? raw["Trilha Linguagem"],
+              0,
+              4
+            ),
+            trilha_estrutura: parseNullableInt(
+              data.trilha_estrutura ?? raw["Trilha Estrutura"],
+              0,
+              3
+            ),
+            trilha_densidade: parseNullableInt(
+              data.trilha_densidade ?? raw["Trilha Densidade"],
+              0,
+              3
+            ),
+            trilha_nivel_manual: parseNullableInt(
+              data.trilha_nivel_manual ?? raw["Trilha Nível Manual"],
+              1,
+              6
+            ),
+            trilha_alertas: parseAlertsArray(data.trilha_alertas ?? raw["Trilha Alertas"]),
+            trilha_serie:
+              String(data.trilha_serie || "") || getRaw(raw, ["Trilha Série", "Série", "Serie"]),
+            trilha_serie_ordem: parseNullableInt(
+              data.trilha_serie_ordem ?? raw["Trilha Ordem na Série"],
+              1,
+              999
+            ),
+            trilha_categoria: parseTrailCategory(
+              data.trilha_categoria ?? raw["Trilha Categoria"]
+            ),
+            trilha_porque_agora:
+              String(data.trilha_porque_agora || "") || getRaw(raw, ["Trilha Por que agora"]),
             addedAt: data.addedAt || null,
             raw_data: raw,
           };
@@ -313,7 +404,7 @@ export function useLibraryData() {
             aquisicoes: ["Adquirido", "Desejo"],
             meses: [],
             anos: [],
-            status: ["Lido", "Lendo", "Aguardando", "Wishlist"],
+            status: ["Lido", "Lendo", "Aguardando", "Abandonado", "Wishlist"],
           }).catch(() => {});
         }
       })
@@ -326,13 +417,56 @@ export function useLibraryData() {
         const mergedGenres = [
           ...new Set([...STANDARD_LITERARY_GENRES, ...(data.generos_literarios || [])]),
         ].filter(Boolean);
+        const mergedStatus = [
+          ...new Set([
+            ...(data.status?.length ? data.status : ["Lido", "Lendo", "Aguardando", "Wishlist"]),
+            "Abandonado",
+          ]),
+        ].filter(Boolean);
         setDropdownLists({
           ...data,
           generos_literarios: mergedGenres,
+          status: mergedStatus,
         });
       },
       () => {}
     );
+  }, []);
+
+  useEffect(() => {
+    const trailRef = doc(db, "settings", "reading_trail");
+    return onSnapshot(
+      trailRef,
+      (snap) => {
+        if (!snap.exists()) return;
+        const data = snap.data() as ReadingTrailConfig;
+        if (data && Array.isArray(data.profiles) && data.profiles.length > 0) {
+          setReadingTrailConfig(data);
+          try {
+            localStorage.setItem(TRAIL_LOCAL_STORAGE_KEY, JSON.stringify(data));
+          } catch {
+            // ignore storage quota
+          }
+        }
+      },
+      () => {}
+    );
+  }, []);
+
+  const saveReadingTrailConfig = useCallback(async (next: ReadingTrailConfig) => {
+    const payload: ReadingTrailConfig = {
+      ...next,
+      updatedAt: new Date().toISOString(),
+    };
+    setReadingTrailConfig(payload);
+    try {
+      localStorage.setItem(TRAIL_LOCAL_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore storage quota
+    }
+    if (auth.currentUser) {
+      await setDoc(doc(db, "settings", "reading_trail"), payload);
+    }
   }, []);
 
   const saveDropdownOption = useCallback(
@@ -386,6 +520,8 @@ export function useLibraryData() {
     books,
     loading,
     dropdownLists,
+    readingTrailConfig,
+    saveReadingTrailConfig,
     saveDropdownOption,
     updateDropdownCategory,
     saveBookRecord,

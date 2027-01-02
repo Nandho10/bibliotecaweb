@@ -13,7 +13,7 @@ import { SlidingTabs } from "../ui/SlidingTabs";
 import { DropdownMenu } from "../ui/DropdownMenu";
 import type { ViewMode } from "../../types/book";
 
-type PrimarySection = "shelf" | "stats" | "insights" | "heranca";
+type PrimarySection = "shelf" | "stats" | "trilha" | "heranca";
 
 interface TopHeaderProps {
   currentView: ViewMode;
@@ -53,7 +53,7 @@ export function TopHeader({
   }, []);
 
   const activePrimary: PrimarySection =
-    currentView === "stats" || currentView === "insights" || currentView === "heranca"
+    currentView === "stats" || currentView === "trilha" || currentView === "heranca"
       ? currentView
       : "shelf";
 
@@ -75,7 +75,7 @@ export function TopHeader({
   const mobileNavItems: Array<{ value: PrimarySection; label: string; icon: AppIconName }> = [
     { value: "shelf", label: "Estante", icon: "acervo" },
     { value: "stats", label: "Estatísticas", icon: "estatisticas" },
-    { value: "insights", label: "Inteligência", icon: "explorar" },
+    { value: "trilha", label: "Trilha", icon: "explorar" },
     { value: "heranca", label: "Herança", icon: "progresso" },
   ];
 
@@ -141,11 +141,11 @@ export function TopHeader({
                   ),
                 },
                 {
-                  value: "insights",
+                  value: "trilha",
                   label: (
                     <>
                       <AppIcon name="explorar" size="sm" />
-                      <span>Inteligência</span>
+                      <span>Trilha de Leitura</span>
                     </>
                   ),
                 },

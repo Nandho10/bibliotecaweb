@@ -1,7 +1,9 @@
 import { useRef, useState } from "react";
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
+  Compass,
   Copy,
   ExternalLink,
   Lightbulb,
@@ -24,6 +26,11 @@ import {
   getTierMeta,
   parsePageNumber,
 } from "../../lib/bookUtils";
+import {
+  computeBookDifficulty,
+  getLevelMeta,
+  resolveBookTrailCategory,
+} from "../../lib/readingTrailEngine";
 import type { Book } from "../../types/book";
 
 interface BookDetailsModalProps {
@@ -59,6 +66,9 @@ export function BookDetailsModal({
   const readPages = book.paginas_lidas || 0;
   const pct = totalPages > 0 ? Math.min(100, Math.round((readPages / totalPages) * 100)) : 0;
   const dica = book.heranca_dica_info;
+  const difficulty = computeBookDifficulty(book);
+  const trailCategory = resolveBookTrailCategory(book);
+  const levelMeta = getLevelMeta(difficulty.effectiveLevel);
 
   const handleCoverUpload = async (file: File) => {
     setUploading(true);
@@ -349,6 +359,82 @@ export function BookDetailsModal({
             <p className="whitespace-pre-line text-sm leading-relaxed text-[var(--ink-secondary)]">
               {book.synopsis || "Sinopse ainda não cadastrada para esta obra."}
             </p>
+          </div>
+
+          {/* Trilha de Leitura Summary */}
+          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-subtle)]/55 p-3.5 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--accent-pine)]">
+                <Compass className="h-3.5 w-3.5" />
+                Trilha de Leitura
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onEdit(book, "trilha");
+                }}
+                className="text-[11px] font-semibold text-[var(--accent-pine)] hover:underline cursor-pointer"
+              >
+                Ajustar pontuação
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              {trailCategory === "trilha" ? (
+                <span className="rounded-full bg-[var(--accent-pine-soft)] px-2.5 py-0.5 font-bold text-[var(--accent-pine)]">
+                  {levelMeta.label}
+                </span>
+              ) : (
+                <span className="rounded-full bg-[var(--bg-surface)] px-2.5 py-0.5 font-semibold text-[var(--ink-secondary)]">
+                  {trailCategory === "infantil"
+                    ? "0 · Infantil (opcional)"
+                    : "Consulta / fora da trilha"}
+                </span>
+              )}
+              {difficulty.source === "calculated" && difficulty.totalPoints !== null && (
+                <span className="tabular-nums rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] text-[var(--ink-muted)]">
+                  {difficulty.totalPoints} pts (L{book.trilha_linguagem} · E{book.trilha_estrutura} · D
+                  {book.trilha_densidade} · P{difficulty.extensionPoints})
+                </span>
+              )}
+              {difficulty.source === "manual" && (
+                <span className="rounded-full border border-[var(--accent-gold)]/45 bg-[var(--accent-gold-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--accent-gold)]">
+                  Nível manual
+                </span>
+              )}
+              {difficulty.source === "unscored" && trailCategory === "trilha" && (
+                <span className="rounded-full border border-dashed border-[var(--border-strong)] px-2 py-0.5 text-[11px] text-[var(--ink-muted)]">
+                  Estimativa (não pontuado)
+                </span>
+              )}
+              {book.trilha_serie && (
+                <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--ink-primary)]">
+                  Série: {book.trilha_serie}
+                  {book.trilha_serie_ordem ? ` #${book.trilha_serie_ordem}` : ""}
+                </span>
+              )}
+            </div>
+            {book.trilha_porque_agora && (
+              <p className="text-xs italic text-[var(--ink-secondary)]">
+                “{book.trilha_porque_agora}”
+              </p>
+            )}
+            {book.trilha_alertas.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent-terracotta)]">
+                  <AlertTriangle className="h-3 w-3" />
+                  Maturidade:
+                </span>
+                {book.trilha_alertas.map((a) => (
+                  <span
+                    key={a}
+                    className="rounded-full bg-[var(--accent-terracotta-soft)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--accent-terracotta)]"
+                  >
+                    {a}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Heritage Curation Tip */}

@@ -32,9 +32,27 @@ import {
 import { COUNTRY_FLAG_MAP, normalizeCountryName } from "../../data/paises";
 import { getHerancaFase1Dica } from "../../data/herancaDicas";
 import { findMatchingBooksForForm, normalizeIsbn } from "../../lib/duplicateDetector";
-import type { AiEnrichResponse, Book, DropdownLists, HerancaDicaInfo, ScannedBookDraft } from "../../types/book";
+import {
+  computeExtensionPoints,
+  DENSIDADE_RUBRIC,
+  ESTRUTURA_RUBRIC,
+  getLevelMeta,
+  LINGUAGEM_RUBRIC,
+  pointsToLevel,
+  STANDARD_MATURITY_ALERTS,
+  TRAIL_LEVELS,
+} from "../../lib/readingTrailEngine";
+import type {
+  AiEnrichResponse,
+  AiRateDifficultyResponse,
+  Book,
+  DropdownLists,
+  HerancaDicaInfo,
+  ScannedBookDraft,
+  TrailCategory,
+} from "../../types/book";
 
-type FormTab = "basico" | "editoracao" | "classificacao" | "heranca" | "avaliacao";
+type FormTab = "basico" | "editoracao" | "classificacao" | "trilha" | "heranca" | "avaliacao";
 
 interface BookFormState {
   isbn: string;
@@ -76,6 +94,15 @@ interface BookFormState {
   como_adquiri: string;
   releitura: string;
   melhores: string;
+  trilha_linguagem: string;
+  trilha_estrutura: string;
+  trilha_densidade: string;
+  trilha_nivel_manual: string;
+  trilha_alertas: string[];
+  trilha_serie: string;
+  trilha_serie_ordem: string;
+  trilha_categoria: TrailCategory;
+  trilha_porque_agora: string;
 }
 
 const EMPTY_FORM: BookFormState = {
@@ -118,6 +145,15 @@ const EMPTY_FORM: BookFormState = {
   como_adquiri: "",
   releitura: "",
   melhores: "",
+  trilha_linguagem: "",
+  trilha_estrutura: "",
+  trilha_densidade: "",
+  trilha_nivel_manual: "",
+  trilha_alertas: [],
+  trilha_serie: "",
+  trilha_serie_ordem: "",
+  trilha_categoria: "trilha",
+  trilha_porque_agora: "",
 };
 
 const AI_THINKING_STEPS = [
@@ -169,6 +205,8 @@ export function BookFormModal({
   const [saving, setSaving] = useState(false);
   const [isbnLoading, setIsbnLoading] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
+  const [trailAiLoading, setTrailAiLoading] = useState(false);
+  const [customAlertInput, setCustomAlertInput] = useState("");
   const [mergeTarget, setMergeTarget] = useState<Book | null>(null);
   const [ignoredMatchIds, setIgnoredMatchIds] = useState<string[]>([]);
   const [pendingDupPrompt, setPendingDupPrompt] = useState(false);
@@ -267,6 +305,30 @@ export function BookFormModal({
         como_adquiri: editingBook.como_adquiri || "",
         releitura: editingBook.releitura || "",
         melhores: editingBook.melhores || "",
+        trilha_linguagem:
+          editingBook.trilha_linguagem !== null && editingBook.trilha_linguagem !== undefined
+            ? String(editingBook.trilha_linguagem)
+            : "",
+        trilha_estrutura:
+          editingBook.trilha_estrutura !== null && editingBook.trilha_estrutura !== undefined
+            ? String(editingBook.trilha_estrutura)
+            : "",
+        trilha_densidade:
+          editingBook.trilha_densidade !== null && editingBook.trilha_densidade !== undefined
+            ? String(editingBook.trilha_densidade)
+            : "",
+        trilha_nivel_manual:
+          editingBook.trilha_nivel_manual !== null && editingBook.trilha_nivel_manual !== undefined
+            ? String(editingBook.trilha_nivel_manual)
+            : "",
+        trilha_alertas: Array.isArray(editingBook.trilha_alertas) ? [...editingBook.trilha_alertas] : [],
+        trilha_serie: editingBook.trilha_serie || "",
+        trilha_serie_ordem:
+          editingBook.trilha_serie_ordem !== null && editingBook.trilha_serie_ordem !== undefined
+            ? String(editingBook.trilha_serie_ordem)
+            : "",
+        trilha_categoria: editingBook.trilha_categoria || "trilha",
+        trilha_porque_agora: editingBook.trilha_porque_agora || "",
       });
     } else {
       setForm(EMPTY_FORM);
@@ -484,6 +546,39 @@ export function BookFormModal({
       como_adquiri: prev.como_adquiri || target.como_adquiri,
       releitura: prev.releitura || target.releitura,
       melhores: prev.melhores || target.melhores,
+      trilha_linguagem:
+        prev.trilha_linguagem ||
+        (target.trilha_linguagem !== null && target.trilha_linguagem !== undefined
+          ? String(target.trilha_linguagem)
+          : ""),
+      trilha_estrutura:
+        prev.trilha_estrutura ||
+        (target.trilha_estrutura !== null && target.trilha_estrutura !== undefined
+          ? String(target.trilha_estrutura)
+          : ""),
+      trilha_densidade:
+        prev.trilha_densidade ||
+        (target.trilha_densidade !== null && target.trilha_densidade !== undefined
+          ? String(target.trilha_densidade)
+          : ""),
+      trilha_nivel_manual:
+        prev.trilha_nivel_manual ||
+        (target.trilha_nivel_manual !== null && target.trilha_nivel_manual !== undefined
+          ? String(target.trilha_nivel_manual)
+          : ""),
+      trilha_alertas:
+        prev.trilha_alertas.length > 0 ? prev.trilha_alertas : [...(target.trilha_alertas || [])],
+      trilha_serie: prev.trilha_serie || target.trilha_serie || "",
+      trilha_serie_ordem:
+        prev.trilha_serie_ordem ||
+        (target.trilha_serie_ordem !== null && target.trilha_serie_ordem !== undefined
+          ? String(target.trilha_serie_ordem)
+          : ""),
+      trilha_categoria:
+        prev.trilha_categoria !== "trilha"
+          ? prev.trilha_categoria
+          : target.trilha_categoria || "trilha",
+      trilha_porque_agora: prev.trilha_porque_agora || target.trilha_porque_agora || "",
     }));
 
     onNotify(
@@ -833,6 +928,101 @@ export function BookFormModal({
     }
   };
 
+  const handleSuggestTrailWithAi = async () => {
+    if (!form.title.trim()) {
+      onNotify("warning", "Informe o título", "Preencha o título da obra antes de pedir sugestão à IA.");
+      return;
+    }
+    setTrailAiLoading(true);
+    try {
+      const resp = await fetch("/api/ai/rate-difficulty", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          books: [
+            {
+              bookId: editingBook?.id || "draft",
+              title: form.title,
+              authors: form.authors,
+              pages: form.pages,
+              genre: form.genre,
+              synopsis: form.synopsis,
+            },
+          ],
+        }),
+      });
+      const data = (await resp.json().catch(() => ({}))) as AiRateDifficultyResponse;
+      if (!resp.ok || !data.ok || !data.ratings?.length) {
+        onNotify(
+          "warning",
+          "Não foi possível sugerir notas",
+          data.error || `Erro ao consultar IA (HTTP ${resp.status}).`
+        );
+        return;
+      }
+      const r = data.ratings[0];
+      setForm((prev) => ({
+        ...prev,
+        trilha_linguagem: String(r.linguagem),
+        trilha_estrutura: String(r.estrutura),
+        trilha_densidade: String(r.densidade),
+        trilha_alertas: r.alertas || [],
+        trilha_serie: r.serie || prev.trilha_serie,
+        trilha_serie_ordem: r.serie_ordem ? String(r.serie_ordem) : prev.trilha_serie_ordem,
+        trilha_categoria: r.categoria || "trilha",
+        trilha_porque_agora: r.porque_agora || prev.trilha_porque_agora,
+      }));
+      onNotify(
+        "success",
+        "Sugestão da IA aplicada",
+        "Confira as notas de linguagem, estrutura, densidade e alertas antes de salvar."
+      );
+    } catch (err) {
+      onNotify("error", "Erro na consulta à IA", (err as Error).message);
+    } finally {
+      setTrailAiLoading(false);
+    }
+  };
+
+  const toggleTrailAlert = (alertName: string) => {
+    setForm((prev) => {
+      const exists = prev.trilha_alertas.some((a) => a.toLowerCase() === alertName.toLowerCase());
+      return {
+        ...prev,
+        trilha_alertas: exists
+          ? prev.trilha_alertas.filter((a) => a.toLowerCase() !== alertName.toLowerCase())
+          : [...prev.trilha_alertas, alertName],
+      };
+    });
+  };
+
+  const trailPreview = useMemo(() => {
+    const ext = computeExtensionPoints(form.pages);
+    const l = form.trilha_linguagem !== "" ? parseInt(form.trilha_linguagem, 10) : null;
+    const e = form.trilha_estrutura !== "" ? parseInt(form.trilha_estrutura, 10) : null;
+    const d = form.trilha_densidade !== "" ? parseInt(form.trilha_densidade, 10) : null;
+    const manual = form.trilha_nivel_manual !== "" ? parseInt(form.trilha_nivel_manual, 10) : null;
+    const hasAll = l !== null && e !== null && d !== null && !Number.isNaN(l) && !Number.isNaN(e) && !Number.isNaN(d);
+    const total = hasAll ? l + e + d + ext.points : null;
+    const calcLevel = total !== null ? pointsToLevel(total) : null;
+    const effective = manual && manual >= 1 && manual <= 6 ? manual : calcLevel;
+    return { ext, total, calcLevel, manual, effective };
+  }, [
+    form.pages,
+    form.trilha_linguagem,
+    form.trilha_estrutura,
+    form.trilha_densidade,
+    form.trilha_nivel_manual,
+  ]);
+
+  const seriesOptions = useMemo(() => {
+    const s = new Set<string>();
+    allBooks.forEach((b) => {
+      if (b.trilha_serie) s.add(b.trilha_serie);
+    });
+    return [...s].sort((a, b) => a.localeCompare(b, "pt-BR"));
+  }, [allBooks]);
+
   const handleCoverLocalFile = async (file: File) => {
     try {
       const res = await resizeAndCompressImage(file, 600, 900, 0.82);
@@ -955,6 +1145,23 @@ export function BookFormModal({
       "Dica de Edição & Curadoria": form.heranca_dica_personalizada.trim(),
       "Prioridade na Fila de Compra": prioVal,
       "Editoras Recomendadas": form.heranca_editoras_personalizadas.trim(),
+      "Trilha Linguagem": form.trilha_linguagem !== "" ? parseInt(form.trilha_linguagem, 10) : null,
+      "Trilha Estrutura": form.trilha_estrutura !== "" ? parseInt(form.trilha_estrutura, 10) : null,
+      "Trilha Densidade": form.trilha_densidade !== "" ? parseInt(form.trilha_densidade, 10) : null,
+      "Trilha Nível Manual":
+        form.trilha_nivel_manual !== "" ? parseInt(form.trilha_nivel_manual, 10) : null,
+      "Trilha Alertas": form.trilha_alertas,
+      "Trilha Série": form.trilha_serie.trim(),
+      "Trilha Ordem na Série":
+        form.trilha_serie_ordem !== "" ? parseInt(form.trilha_serie_ordem, 10) : null,
+      "Trilha Categoria": form.trilha_categoria,
+      "Trilha Por que agora": form.trilha_porque_agora.trim(),
+    };
+
+    const parseOptNum = (v: string): number | null => {
+      if (!v.trim()) return null;
+      const n = parseInt(v, 10);
+      return Number.isNaN(n) ? null : n;
     };
 
     const payload: Record<string, unknown> = {
@@ -985,6 +1192,15 @@ export function BookFormModal({
       heranca_dica_personalizada: form.heranca_dica_personalizada.trim(),
       heranca_prioridade_personalizada: prioVal,
       heranca_editoras_personalizadas: form.heranca_editoras_personalizadas.trim(),
+      trilha_linguagem: parseOptNum(form.trilha_linguagem),
+      trilha_estrutura: parseOptNum(form.trilha_estrutura),
+      trilha_densidade: parseOptNum(form.trilha_densidade),
+      trilha_nivel_manual: parseOptNum(form.trilha_nivel_manual),
+      trilha_alertas: form.trilha_alertas,
+      trilha_serie: form.trilha_serie.trim(),
+      trilha_serie_ordem: parseOptNum(form.trilha_serie_ordem),
+      trilha_categoria: form.trilha_categoria,
+      trilha_porque_agora: form.trilha_porque_agora.trim(),
       raw_data,
     };
 
@@ -1255,7 +1471,7 @@ export function BookFormModal({
           )}
         </div>
 
-        {/* 5 Tabs (Transitions.dev 16-tabs-sliding) */}
+        {/* 6 Tabs (Transitions.dev 16-tabs-sliding) */}
         <div className="overflow-x-auto pb-1">
           <SlidingTabs<FormTab>
             ariaLabel="Abas do formulário de livro"
@@ -1266,6 +1482,7 @@ export function BookFormModal({
               { value: "basico", label: "Básico" },
               { value: "editoracao", label: "Editoração" },
               { value: "classificacao", label: "Classificação" },
+              { value: "trilha", label: "Trilha" },
               { value: "heranca", label: "Herança 35 Anos" },
               { value: "avaliacao", label: "Avaliação & Leitura" },
             ]}
@@ -1556,10 +1773,251 @@ export function BookFormModal({
               options={
                 dropdownLists.status?.length
                   ? dropdownLists.status
-                  : ["Aguardando", "Lendo", "Lido", "Wishlist"]
+                  : ["Aguardando", "Lendo", "Lido", "Abandonado", "Wishlist"]
               }
               onCreateOption={(v) => onCreateDropdownOption("status", v)}
             />
+          </div>
+        )}
+
+        {/* Tab 4: Trilha de Leitura */}
+        {tab === "trilha" && (
+          <div className="space-y-4">
+            {/* Live summary & AI suggestion bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--accent-pine)]/35 bg-[var(--accent-pine-soft)] p-3.5">
+              <div>
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--accent-pine)]">
+                  Nivelamento na Trilha de Leitura
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-sm font-bold text-[var(--ink-primary)]">
+                  {trailPreview.effective ? (
+                    <>
+                      <span>{getLevelMeta(trailPreview.effective).label}</span>
+                      {trailPreview.manual ? (
+                        <span className="rounded-full bg-[var(--accent-gold)] px-2 py-0.5 text-[10px] font-bold text-[#181C20]">
+                          Nível manual
+                        </span>
+                      ) : (
+                        <span className="tabular-nums rounded-full bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--ink-secondary)]">
+                          {trailPreview.total} / 13 pts (extensão: +{trailPreview.ext.points})
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-xs font-medium text-[var(--ink-muted)]">
+                      Responda os 3 critérios abaixo (extensão automática: +{trailPreview.ext.points} pt
+                      {trailPreview.ext.estimated ? " estim." : `, ${trailPreview.ext.pagesNum}p`}) ou use a IA.
+                    </span>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={trailAiLoading}
+                onClick={() => void handleSuggestTrailWithAi()}
+                className="btn-press inline-flex items-center gap-1.5 rounded-lg bg-[#181C20] px-3 py-1.5 text-xs font-bold text-[#F5D68B] hover:bg-[#242A30] disabled:opacity-50 cursor-pointer"
+              >
+                <Sparkles className={`h-3.5 w-3.5 text-[var(--accent-gold)] ${trailAiLoading ? "animate-spin" : ""}`} />
+                {trailAiLoading ? "Avaliando..." : "Sugerir notas com IA"}
+              </button>
+            </div>
+
+            {/* 3 Difficulty Criteria */}
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                  Linguagem (0–4)
+                </label>
+                <select
+                  value={form.trilha_linguagem}
+                  onChange={(e) => setField("trilha_linguagem", e.target.value)}
+                  className={inputClass}
+                >
+                  <option value="">Não pontuado</option>
+                  {LINGUAGEM_RUBRIC.map((item) => (
+                    <option key={item.score} value={String(item.score)}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[10.5px] text-[var(--ink-muted)]">
+                  0 atual e simples até 4 arcaica/em verso.
+                </p>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                  Estrutura (0–3)
+                </label>
+                <select
+                  value={form.trilha_estrutura}
+                  onChange={(e) => setField("trilha_estrutura", e.target.value)}
+                  className={inputClass}
+                >
+                  <option value="">Não pontuado</option>
+                  {ESTRUTURA_RUBRIC.map((item) => (
+                    <option key={item.score} value={String(item.score)}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[10.5px] text-[var(--ink-muted)]">
+                  0 linear até 3 fragmentada ou experimental.
+                </p>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                  Densidade dos Temas (0–3)
+                </label>
+                <select
+                  value={form.trilha_densidade}
+                  onChange={(e) => setField("trilha_densidade", e.target.value)}
+                  className={inputClass}
+                >
+                  <option value="">Não pontuado</option>
+                  {DENSIDADE_RUBRIC.map((item) => (
+                    <option key={item.score} value={String(item.score)}>
+                      {item.label}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-1 text-[10.5px] text-[var(--ink-muted)]">
+                  0 entretenimento até 3 filosófica/densa.
+                </p>
+              </div>
+            </div>
+
+            {/* Category, Manual Override & Series */}
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                  Categoria na Trilha
+                </label>
+                <select
+                  value={form.trilha_categoria}
+                  onChange={(e) => setField("trilha_categoria", e.target.value as TrailCategory)}
+                  className={inputClass}
+                >
+                  <option value="trilha">Entra na Trilha (padrão)</option>
+                  <option value="infantil">0 · Infantil (separado, opcional)</option>
+                  <option value="consulta">Consulta / fora da trilha</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                  Nível Manual (sobrepõe o cálculo)
+                </label>
+                <select
+                  value={form.trilha_nivel_manual}
+                  onChange={(e) => setField("trilha_nivel_manual", e.target.value)}
+                  className={inputClass}
+                >
+                  <option value="">Automático (pela soma dos pontos)</option>
+                  {TRAIL_LEVELS.map((lvl) => (
+                    <option key={lvl.level} value={String(lvl.level)}>
+                      {lvl.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <TagCombobox
+                label="Série (se pertencer a uma)"
+                value={form.trilha_serie}
+                onChange={(v) => setField("trilha_serie", v)}
+                options={seriesOptions}
+              />
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                  Ordem na Série
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={form.trilha_serie_ordem}
+                  onChange={(e) => setField("trilha_serie_ordem", e.target.value)}
+                  placeholder="Ex: 1, 2, 3..."
+                  className={inputClass}
+                />
+              </div>
+            </div>
+
+            {/* Por que agora */}
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-[var(--ink-secondary)]">
+                Por que agora? (nota breve para a trilha)
+              </label>
+              <input
+                type="text"
+                value={form.trilha_porque_agora}
+                onChange={(e) => setField("trilha_porque_agora", e.target.value)}
+                placeholder="Ex: Porta de entrada para García Márquez; leitura em comum com meu filho..."
+                className={inputClass}
+              />
+            </div>
+
+            {/* Maturity Alerts */}
+            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5 space-y-2.5">
+              <div>
+                <div className="text-xs font-semibold text-[var(--ink-secondary)]">
+                  Maturidade do Conteúdo (não soma pontos)
+                </div>
+                <p className="text-[11px] text-[var(--ink-muted)]">
+                  Serve de alerta ou bloqueio conforme o perfil do leitor e a idade configurada.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  ...STANDARD_MATURITY_ALERTS,
+                  ...form.trilha_alertas.filter(
+                    (a) => !STANDARD_MATURITY_ALERTS.some((s) => s.toLowerCase() === a.toLowerCase())
+                  ),
+                ].map((alert) => {
+                  const active = form.trilha_alertas.some(
+                    (a) => a.toLowerCase() === alert.toLowerCase()
+                  );
+                  return (
+                    <button
+                      key={alert}
+                      type="button"
+                      onClick={() => toggleTrailAlert(alert)}
+                      className={`btn-press rounded-full border px-2.5 py-1 text-xs font-semibold cursor-pointer ${
+                        active
+                          ? "border-[var(--accent-terracotta)] bg-[var(--accent-terracotta-soft)] text-[var(--accent-terracotta)]"
+                          : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--ink-secondary)] hover:border-[var(--border-strong)]"
+                      }`}
+                    >
+                      {active ? `✓ ${alert}` : `+ ${alert}`}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={customAlertInput}
+                  onChange={(e) => setCustomAlertInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && customAlertInput.trim()) {
+                      e.preventDefault();
+                      toggleTrailAlert(customAlertInput.trim());
+                      setCustomAlertInput("");
+                    }
+                  }}
+                  placeholder="Adicionar outro alerta (ex: Luto, Abuso)..."
+                  className={inputClass}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!customAlertInput.trim()) return;
+                    toggleTrailAlert(customAlertInput.trim());
+                    setCustomAlertInput("");
+                  }}
+                  className="btn-press shrink-0 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--ink-primary)] hover:border-[var(--accent-gold)] cursor-pointer"
+                >
+                  Adicionar
+                </button>
+              </div>
+            </div>
           </div>
         )}
 

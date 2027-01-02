@@ -13,6 +13,7 @@ from ai_service import (
     get_candidate_models,
     get_gemini_model,
     is_ai_configured,
+    rate_books_difficulty,
     scan_books_from_image,
 )
 
@@ -119,6 +120,39 @@ def api_scan_cover():
         return jsonify({
             'ok': False,
             'error': f'Erro ao analisar a imagem com a IA (Gemini): {err}',
+            'code': 'AI_ERROR',
+        }), 502
+
+
+@app.route('/api/ai/rate-difficulty', methods=['POST'])
+def api_rate_difficulty():
+    if not is_ai_configured():
+        return jsonify({
+            'ok': False,
+            'error': 'Chave GEMINI_API_KEY não configurada no servidor. Configure a variável GEMINI_API_KEY na Vercel ou no arquivo .env local.',
+            'code': 'AI_NOT_CONFIGURED',
+        }), 503
+
+    payload = request.get_json(silent=True) or {}
+    try:
+        result = rate_books_difficulty(payload)
+        return jsonify(result), 200
+    except ValueError as err:
+        return jsonify({'ok': False, 'error': str(err), 'code': 'INVALID_INPUT'}), 400
+    except RuntimeError as err:
+        return jsonify({'ok': False, 'error': str(err), 'code': 'AI_NOT_CONFIGURED'}), 503
+    except AiServiceError as err:
+        app.logger.warning('Falha controlada na classificação de dificuldade (%s / HTTP %s): %s', err.code, err.http_status, err)
+        return jsonify({
+            'ok': False,
+            'error': str(err),
+            'code': err.code,
+        }), err.http_status
+    except Exception as err:
+        app.logger.exception('Erro ao classificar dificuldade do livro com Gemini')
+        return jsonify({
+            'ok': False,
+            'error': f'Erro ao classificar dificuldade com a IA (Gemini): {err}',
             'code': 'AI_ERROR',
         }), 502
 
