@@ -570,8 +570,10 @@ export function buildStageBooks(params: {
   allBooks: Book[];
   profile: ReaderProfile;
   excludeBookIds?: Set<string>;
+  avoidBookIds?: Set<string>;
   virtuallyCompletedIds?: Set<string>;
   preferOwned?: boolean;
+  randomize?: boolean;
 }): TrailStageBook[] {
   const {
     readerLevel,
@@ -579,8 +581,10 @@ export function buildStageBooks(params: {
     allBooks,
     profile,
     excludeBookIds = new Set<string>(),
+    avoidBookIds = new Set<string>(),
     virtuallyCompletedIds = new Set<string>(),
     preferOwned = true,
+    randomize = false,
   } = params;
 
   const slots = getTargetSlotsForLevel(readerLevel);
@@ -588,6 +592,12 @@ export function buildStageBooks(params: {
   const usedIds = new Set<string>(excludeBookIds);
   const usedSeries = new Set<string>();
   let bigBooksCount = 0;
+  const jitterById = new Map<string, number>();
+  if (randomize) {
+    for (const b of pool) {
+      jitterById.set(b.id, Math.random() * 140);
+    }
+  }
 
   const isAuthorUsed = (book: Book): boolean => {
     if (!book.authors?.trim()) return false;
@@ -622,11 +632,13 @@ export function buildStageBooks(params: {
       });
 
       if (candidates.length > 0) {
-        candidates.sort(
-          (a, b) =>
-            getCandidateSortScore(b, slot.level, preferOwned) -
-            getCandidateSortScore(a, slot.level, preferOwned)
-        );
+        const rankCandidate = (b: Book) => {
+          let score = getCandidateSortScore(b, slot.level, preferOwned);
+          if (avoidBookIds.has(b.id)) score -= 350;
+          if (randomize) score += jitterById.get(b.id) || 0;
+          return score;
+        };
+        candidates.sort((a, b) => rankCandidate(b) - rankCandidate(a));
         picked = candidates[0];
         break;
       }
@@ -645,12 +657,17 @@ export function buildStageBooks(params: {
     }
   }
 
-  return chosen.map((c) => ({
-    bookId: c.book.id,
-    role: c.role,
-    targetLevel: c.targetLevel,
-    reason: c.book.trilha_porque_agora || undefined,
-  }));
+  return chosen.map((c) => {
+    const entry: TrailStageBook = {
+      bookId: c.book.id,
+      role: c.role,
+      targetLevel: c.targetLevel,
+    };
+    if (c.book.trilha_porque_agora) {
+      entry.reason = c.book.trilha_porque_agora;
+    }
+    return entry;
+  });
 }
 
 /**

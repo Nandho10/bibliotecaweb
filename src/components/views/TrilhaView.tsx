@@ -269,7 +269,9 @@ export function TrilhaView({
       pool: candidatePool,
       allBooks,
       profile: activeProfile,
+      avoidBookIds: mode === "reroll" ? activeStageIds : undefined,
       preferOwned: true,
+      randomize: mode === "reroll",
     });
 
     if (stageBooks.length === 0) {
@@ -483,15 +485,16 @@ export function TrilhaView({
 
   const handleConfirmSwap = async (replacement: Book) => {
     if (swapSlotIdx === null || !activeProfile.activeStage) return;
-    const nextBooks = activeProfile.activeStage.books.map((item, idx) =>
-      idx === swapSlotIdx
-        ? {
-            ...item,
-            bookId: replacement.id,
-            reason: replacement.trilha_porque_agora || undefined,
-          }
-        : item
-    );
+    const nextBooks = activeProfile.activeStage.books.map((item, idx) => {
+      if (idx !== swapSlotIdx) return item;
+      const updated = {
+        bookId: replacement.id,
+        role: item.role,
+        targetLevel: item.targetLevel,
+        ...(replacement.trilha_porque_agora ? { reason: replacement.trilha_porque_agora } : {}),
+      };
+      return updated;
+    });
     try {
       await updateActiveProfile((p) =>
         p.activeStage

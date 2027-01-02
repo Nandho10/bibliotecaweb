@@ -454,10 +454,13 @@ export function useLibraryData() {
   }, []);
 
   const saveReadingTrailConfig = useCallback(async (next: ReadingTrailConfig) => {
-    const payload: ReadingTrailConfig = {
-      ...next,
-      updatedAt: new Date().toISOString(),
-    };
+    // Strip any undefined values recursively before writing to Firestore (setDoc rejects undefined)
+    const payload = JSON.parse(
+      JSON.stringify({
+        ...next,
+        updatedAt: new Date().toISOString(),
+      })
+    ) as ReadingTrailConfig;
     setReadingTrailConfig(payload);
     try {
       localStorage.setItem(TRAIL_LOCAL_STORAGE_KEY, JSON.stringify(payload));
